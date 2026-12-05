@@ -1,0 +1,41 @@
+name: CI
+
+# Two gates, both deterministic:
+#   run_validation.py  -- the per-module suites against mpmath/scipy references
+#   bench.py --check   -- the measured relative error of every benchmark case, capped
+#                         at 1e-12 (the worst measured value is ~4e-14)
+#
+# Timings from bench.py are printed in the log for tracking but deliberately not
+# gated: wall-clock depends on the shared runner, so a threshold there would fail
+# at random rather than on a regression.  Accuracy is deterministic, so it is.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Validation suites (mpmath / scipy references)
+        run: python special_math/run_validation.py
+
+      - name: Accuracy gate (measured relative error <= 1e-12)
+        run: python special_math/bench.py --check --quick

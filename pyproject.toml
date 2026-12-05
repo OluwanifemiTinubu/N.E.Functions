@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=64", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "special_math"
+version = "0.1.0"
+description = "Non-elementary special functions library (float64-first), built from the monograph's first-principles spec."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=2.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "mpmath",
+    "scipy",
+]
+
+[tool.setuptools.packages.find]
+include = ["special_math*"]

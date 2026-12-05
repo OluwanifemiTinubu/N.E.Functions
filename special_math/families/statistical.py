@@ -1,0 +1,806 @@
+"""
+special_math/families/statistical.py
+Family 6: Quantum statistical integrals and polylogarithms.
+
+Functions:
+- polylog(s, z)              Li_s(z); real z <= 1, or complex s and/or z (|z| <~ 90)
+- fermi_dirac(j, x)          F_j(x) = 1/Gamma(j+1) int_0^inf t^j/(e^{t-x}+1) dt
+- bose_einstein(j, x)        G_j(x) = 1/Gamma(j+1) int_0^inf t^j/(e^{t-x}-1) dt, x < 0
+- debye(n, x)                D_n(x) = n/x^n int_0^x t^n/(e^t-1) dt
+- zeta(s)                    Riemann zeta for real s != 1, or complex s (|Im s| <~ 100)
+
+Complex arguments go through a separate path (see "Complex arguments" below): real
+float64 needs log-space and hand-restored signs because log_gamma returns log|Gamma|,
+while complex cmath.log keeps the phase, so the same series are re-expressed rather
+than extended.
+
+Regime partitioning (monograph §Family 6):
+  non-degenerate  x << -1   rapidly decaying series in e^{nx}
+  crossover      -1 <= x <= 5   quadrature (Gauss-Legendre panels)
+  degenerate      x >> 5     Sommerfeld expansion
+  Debye           small/large x split at the point where the Bernoulli series and the
+                  Gamma(n+1) zeta(n+1)/x^n tail overtake each other.
+
+Fermi-Dirac and the polylogarithm are the same function on opposite sides of z = 0:
+    F_j(x) = -Li_{j+1}(-e^x)
+which is used to cross-check the two implementations against each other.
+"""
+from __future__ import annotations
+
+import cmath
+import functools
+import math
+from decimal import Decimal, localcontext
+from fractions import Fraction
+
+import numpy as np
+
+from ..families.gamma import log_gamma
+
+_EPS = np.finfo(np.float64).eps
+_BERN = (1.0 / 6.0, -1.0 / 30.0, 1.0 / 42.0, -1.0 / 30.0, 5.0 / 66.0,
+         -691.0 / 2730.0, 7.0 / 6.0)
+
+# Bernoulli numbers B_2, B_4, ... as exact rational strings, for the Decimal Stirling
+# series.  Rational strings (not floats) keep the series exact at 50 digits.
+_BERN_DEC = ("1/6", "-1/30", "1/42", "-1/30", "5/66", "-691/2730", "7/6",
+             "-3617/510", "43867/798", "-174611/330")
+_LN_SQRT_2PI = Decimal(
+    "0.9189385332046727417803297364056176398613974736377831235559048003915"
+)
+_DEC_PREC = 50
+
+
+@functools.lru_cache(maxsize=1)
+def _ln_constants():
+    """ln 2 and ln pi at 50 digits, computed once (each .ln() is tens of microseconds)."""
+    with localcontext() as ctx:
+        ctx.prec = _DEC_PREC
+        return Decimal(2).ln(), Decimal(
+            "3.14159265358979323846264338327950288419716939937510582097494459"
+        ).ln()
+
+# Monograph crossover band (audit checkpoints).
+CROSSOVER_LO = -1.0
+CROSSOVER_HI = 5.0
+
+# Numerical regime edges.  The non-degenerate series converges only as e^{nx}, so it
+# needs x <= -3 to reach 1e-15 in a few dozen terms; and for FRACTIONAL j the
+# Sommerfeld asymptotic series is not yet usable at x = 5 (its terms still fail to
+# decrease there -- e.g. j = 1/2 at x = 5 has successive terms 4.9e-2, 1.7e-4,
+# 6.2e-5, ...).  It does become reliable near x = 40, so the quadrature band is
+# widened to [-3, 40] and the documented -1 / 5 edges remain continuity checkpoints.
+_SERIES_MAX_X = -3.0
+_QUAD_MAX_X = 40.0
+
+# Debye: switch from the small-x Bernoulli series to the large-x tail.
+_DEBYE_SMALL_X = 1.0
+
+__all__ = [
+    "polylog",
+    "fermi_dirac",
+    "bose_einstein",
+    "debye",
+    "zeta",
+    "CROSSOVER_LO",
+    "CROSSOVER_HI",
+]
+
+
+# ---------------------------------------------------------------------------
+# Riemann zeta (real s > 1) via Euler-Maclaurin
+# ---------------------------------------------------------------------------
+
+def _frac(text: str) -> Decimal:
+    num, den = text.split("/")
+    return Decimal(num) / Decimal(den)
+
+
+def _loggamma_dec(z: Decimal) -> Decimal:
+    """
+    ln Gamma(z) for real z > 0 at 50 digits: recurrence up to z >= 40, then Stirling.
+
+    Needed because exp(log_gamma(161.5)) in float carries the ulp of a 660-magnitude
+    log, i.e. 1.5e-13 relative -- visible in zeta(-160.5).
+    """
+    # Shift up to z >= 40 by multiplying, then take ONE Decimal ln of the product.
+    # (A per-factor .ln() costs ~40 us at 50 digits, which made a single
+    # polylog(2, 0.9) call take 22 ms.)
+    prod = Decimal(1)
+    while z < 40:
+        prod *= z
+        z += 1
+    inv = 1 / z
+    inv2 = inv * inv
+    term = inv
+    series = Decimal(0)
+    for k, btext in enumerate(_BERN_DEC, start=1):
+        series += _frac(btext) / (2 * k * (2 * k - 1)) * term
+        term *= inv2
+    if prod != 1:
+        series -= prod.ln()
+    return (z - Decimal("0.5")) * z.ln() - z + _LN_SQRT_2PI + series
+
+
+def _zeta_em(s: float) -> float:
+    """Euler-Maclaurin for s > 1 (see zeta)."""
+    N = 20
+    total = math.fsum(n ** (-s) for n in range(1, N))
+    total += N ** (1.0 - s) / (s - 1.0)
+    total += 0.5 * N ** (-s)
+
+    # Rising factorial (s)_{2k-1} = s(s+1)...(s+2k-2)
+    rising = 1.0
+    fac = 1.0
+    for k, b in enumerate(_BERN, start=1):
+        # build (s)_{2k-1} incrementally
+        if k == 1:
+            rising = s
+        else:
+            rising *= (s + 2.0 * k - 3.0) * (s + 2.0 * k - 2.0)
+        fac *= (2 * k - 1) * (2 * k)
+        total += b / fac * rising * N ** (-s - 2.0 * k + 1.0)
+    return total
+
+
+# ---------------------------------------------------------------------------
+# Complex arguments
+# ---------------------------------------------------------------------------
+#
+# The real implementations above are written for float64 with sign/branch bookkeeping
+# done by hand (log_gamma returns log|Gamma|, log space is used to keep |zeta| ~ 1e78
+# representable).  For complex arguments that bookkeeping disappears -- a complex
+# cmath.log keeps the imaginary part -- so the complex path is a separate, shorter
+# directed implementation over the same two mathematical series.
+
+# Lanczos g = 7, n = 9 coefficients (Numerical Recipes): |error| < 1e-15 for Re z >= 0.5.
+_LANCZOS_C = (
+    0.99999999999980993, 676.5203681218851, -1259.1392167224028,
+    771.32342877765313, -176.61502916214059, 12.507343278686905,
+    -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7,
+)
+
+# B_2 .. B_20 as floats: 20 Bernoulli corrections keep the Euler-Maclaurin remainder
+# below 1e-16 even at |Im s| = 100.
+_BERN_C = tuple(float(Fraction(f)) for f in _BERN_DEC)
+
+# Measured convergence limit of the complex Erdelyi expansion (see _polylog_cplx).
+_POLYLOG_MAX_LN = 4.5
+
+
+def _loggamma_cplx(w: complex) -> complex:
+    """
+    log Gamma(w) on the principal branch.
+
+    Lanczos for Re w >= 1/2; otherwise the reflection formula
+    Gamma(w) Gamma(1-w) = pi/sin(pi w) maps the evaluation into that half-plane.
+    """
+    w = complex(w)
+    if w.real < 0.5:
+        return cmath.log(math.pi / cmath.sin(math.pi * w)) - _loggamma_cplx(1.0 - w)
+    z = w - 1.0
+    x = _LANCZOS_C[0] + sum(c / (z + i) for i, c in enumerate(_LANCZOS_C[1:], 1))
+    t = z + 7.5
+    return 0.5 * math.log(2.0 * math.pi) + (z + 0.5) * cmath.log(t) - t + cmath.log(x)
+
+
+def _zeta_cplx(s: complex) -> complex:
+    """
+    Riemann zeta(s) for complex s != 1.
+
+    Re s >= 1/2   Euler-Maclaurin with N ~ 2|s| terms and 20 Bernoulli corrections.
+    Re s <  1/2   functional equation, mapping to Re(1-s) > 1/2.
+
+    The functional equation is assembled as a sum of complex logarithms rather than a
+    product of factors: for |Im s| ~ 100 the factor Gamma(1-s) alone is ~1e-68 while
+    zeta(1-s) is ~1e68, and multiplying them in float64 would cancel two 17-digit
+    numbers down to the few digits of the answer.
+    """
+    s = complex(s)
+    if s == 1.0 + 0.0j:
+        raise ValueError("zeta has a pole at s = 1")
+
+    if s.real < 0.5:
+        if s == 0.0 + 0.0j:
+            return complex(-0.5)         # sin(pi s/2) = 0 here too, but zeta(0) != 0
+        if s.imag == 0.0:
+            # Same trap as the real path: sin(pi * -30) is -1.1e-15 in float, not 0, and
+            # the functional equation turns that into ~1e19.  Catch the trivial zeros
+            # exactly and reduce the angle modulo 2 before multiplying by pi.
+            if s.real == math.floor(s.real) and int(s.real) % 2 == 0 and s.real < 0:
+                return complex(0.0)
+            sinpart = math.sin(math.pi * ((0.5 * s.real) % 2.0))
+        else:
+            sinpart = cmath.sin(0.5 * math.pi * s)
+        if sinpart == 0:
+            return complex(0.0)          # trivial zeros at s = -2, -4, ...
+        return cmath.exp(
+            s * math.log(2.0)
+            + (s - 1.0) * math.log(math.pi)
+            + cmath.log(sinpart)
+            + _loggamma_cplx(1.0 - s)
+            + cmath.log(_zeta_cplx(1.0 - s))
+        )
+
+    n_terms = max(24, int(2.0 * abs(s)) + 20)
+    total = sum(n ** (-s) for n in range(1, n_terms))
+    ln_n = math.log(n_terms)
+    total += cmath.exp((1.0 - s) * ln_n) / (s - 1.0)
+    total += 0.5 * cmath.exp(-s * ln_n)
+
+    # Rising factorial (s)_{2k-1} = s(s+1)...(s+2k-2), built incrementally.
+    rising = 1.0 + 0.0j
+    fac = 1.0
+    for k, b in enumerate(_BERN_C, start=1):
+        if k == 1:
+            rising = s
+        else:
+            rising *= (s + 2.0 * k - 3.0) * (s + 2.0 * k - 2.0)
+        fac *= (2 * k - 1) * (2 * k)
+        total += b / fac * rising * cmath.exp((-s - 2.0 * k + 1.0) * ln_n)
+    return total
+
+
+def _eta_euler(s: float, terms: int = 60) -> float:
+    """
+    Dirichlet eta eta(s) = sum (-1)^{n-1} n^-s for s > 0, by Euler's transformation:
+
+        sum_{n>=0} (-1)^n a_n = sum_{k>=0} Delta^k a_0 / 2^{k+1},   a_n = (n+1)^-s.
+
+    The plain eta series converges only like n^-s (useless for s < 1); the Euler
+    transform converges geometrically, and this is what makes zeta usable on (0, 1).
+    """
+    # In-place difference table: the transform is O(terms^2), and rebuilding a fresh
+    # list each level doubled the allocation cost for no reason.
+    row = [(n + 1.0) ** (-s) for n in range(terms)]
+    total = 0.0
+    half = 0.5
+    n = terms
+    for _ in range(terms):
+        total += row[0] * half
+        half *= 0.5
+        if n == 1:
+            break
+        n -= 1
+        for i in range(n):
+            row[i] -= row[i + 1]
+        if abs(row[0] * half) <= _EPS * abs(total):
+            break
+    return total
+
+
+def zeta(s: float | complex) -> np.float64 | np.complex128:
+    """
+    Riemann zeta(s), real or complex, s != 1.
+
+    Real s (np.float64 result):
+      s > 1        Euler-Maclaurin
+      0 < s < 1    eta(s)/(1 - 2^{1-s}), eta by the Euler-transformed alternating series
+      s < 0        functional equation zeta(s) = 2^s pi^{s-1} sin(pi s/2) Gamma(1-s) zeta(1-s),
+                   evaluated in log space because |zeta| reaches ~1e78 near s = -160
+                   (the Erdelyi expansion in polylog needs exactly those arguments).
+      s = 0        -1/2
+
+    Complex s (np.complex128): _zeta_cplx; ~1e-14 relative for |Im s| <= 100.
+    """
+    if np.iscomplexobj(s):
+        return np.complex128(_zeta_cplx(complex(s)))
+
+    s = float(s)
+    if s == 1.0:
+        raise ValueError("zeta has a pole at s = 1")
+    if s > 1.0:
+        return np.float64(_zeta_em(s))
+    if s == 0.0:
+        return np.float64(-0.5)
+    if s > 0.0:
+        # eta(s) = (1 - 2^{1-s}) zeta(s)
+        return np.float64(_eta_euler(s) / (1.0 - 2.0 ** (1.0 - s)))
+
+    # s < 0: functional equation, log space.
+    # Trivial zeros must be caught exactly: computing sin(pi s/2) in float for
+    # s = -60 gives 1.1e-14 rather than 0, and that 1e-14 is then amplified by
+    # exp(log Gamma(61) + ...) into an O(1e19) bogus value.
+    if s == math.floor(s) and int(s) % 2 == 0:
+        return np.float64(0.0)          # trivial zeros at s = -2, -4, ...
+
+    # Reduce the angle modulo 2 in units of (s/2) before multiplying by pi: for
+    # s = -160.5 the naive argument is -252.1, whose ulp is 5.7e-14 and which
+    # therefore perturbs sin by ~6e-14 relative -- that dominates the whole result.
+    sinpart = math.sin(math.pi * ((0.5 * s) % 2.0))
+    if sinpart == 0.0:
+        return np.float64(0.0)
+    one_minus = 1.0 - s                 # > 1
+    z_om = float(_zeta_em(one_minus))
+    sign = (1.0 if sinpart > 0 else -1.0) * (1.0 if z_om > 0 else -1.0)
+
+    # The log of the result is O(|s| log|s|); in float that alone costs ~1e-13
+    # relative after exp, so the product is assembled in 50-digit decimal.
+    ln2, lnpi = _ln_constants()
+    with localcontext() as ctx:
+        ctx.prec = _DEC_PREC
+        ln_abs = (Decimal(s) * ln2
+                  + Decimal(s - 1.0) * lnpi
+                  + Decimal(str(abs(math.sin(math.pi * ((0.5 * s) % 2.0))))).ln()
+                  + _loggamma_dec(Decimal(one_minus))
+                  + Decimal(str(abs(z_om))).ln())
+        # exp must also happen in Decimal: float(ln_abs) has a 5.7e-14 ulp at
+        # ln_abs ~ 331, which exp turns straight into 5.7e-14 relative error.
+        try:
+            value = ln_abs.exp()
+        except Exception:                                   # pragma: no cover
+            return np.float64(sign * math.inf)
+    return np.float64(sign * float(value))
+
+
+# ---------------------------------------------------------------------------
+# Quadrature for the crossover band
+# ---------------------------------------------------------------------------
+
+@functools.lru_cache(maxsize=4)
+def _gl_nodes(npts: int):
+    x, w = np.polynomial.legendre.leggauss(npts)
+    return x, w
+
+
+def _quad_panels(f, a: float, b: float, npanel: int = 24, npts: int = 16) -> float:
+    """
+    Composite Gauss-Legendre quadrature of f on [a, b], all panels evaluated at once.
+
+    A per-panel Python loop with an np.dot each cost ~1500 us for the Fermi-Dirac
+    crossover; evaluating the whole (panel x node) grid in one call is ~50 us and is
+    bit-for-bit as accurate for the same node count.
+    """
+    nodes, weights = _gl_nodes(npts)
+    h = (b - a) / npanel
+    mids = a + (np.arange(npanel) + 0.5) * h
+    xs = mids[:, None] + (0.5 * h) * nodes[None, :]
+    vals = f(xs)
+    return float(0.5 * h * np.dot(vals, weights).sum())
+
+
+# ---------------------------------------------------------------------------
+# Fermi-Dirac / Bose-Einstein
+# ---------------------------------------------------------------------------
+
+def _fermi_non_degenerate(j: float, x: float) -> float:
+    """F_j(x) = sum_{n>=1} (-1)^{n+1} e^{nx} / n^{j+1}, valid for x << 0."""
+    ex = math.exp(x)
+    total = 0.0
+    n = 1
+    while True:
+        term = (-1.0) ** (n + 1) * ex ** n / n ** (j + 1.0)
+        total += term
+        if abs(term) <= _EPS * abs(total):
+            break
+        n += 1
+        if n > 5000:
+            break
+    return total
+
+
+def _sommerfeld(j: float, x: float) -> float:
+    """
+    F_j(x) ~ x^{j+1}/Gamma(j+2) * [1 + pi^2/6 (j+1)j/x^2
+                                  + 7 pi^4/360 (j+1)j(j-1)(j-2)/x^4 + ...]
+    """
+    x2 = x * x
+    # k-th correction: 2(1 - 2^{1-2k}) zeta(2k) * prod_{i=0}^{2k-2}(j+1-i) / x^{2k}
+    ser = 1.0
+    prod = 1.0
+    for k in range(1, 5):
+        prod *= (j + 1.0 - (2.0 * k - 2.0)) * (j + 1.0 - (2.0 * k - 1.0))
+        coeff = 2.0 * (1.0 - 2.0 ** (1 - 2 * k)) * float(zeta(2 * k))
+        ser += coeff * prod / (x2 ** k)
+    return math.exp((j + 1.0) * math.log(x) - float(log_gamma(j + 2.0))) * ser
+
+
+def fermi_dirac(j: float, x: float) -> np.float64:
+    """
+    Fermi-Dirac integral F_j(x) = 1/Gamma(j+1) int_0^inf t^j/(e^{t-x}+1) dt.
+
+    Non-degenerate series for x < -1, Gauss-Legendre quadrature on the crossover band
+    -1 <= x <= 5, Sommerfeld expansion above 5.
+    """
+    j = float(j)
+    x = float(x)
+
+    if x < _SERIES_MAX_X:
+        return np.float64(_fermi_non_degenerate(j, x))
+
+    if x > _QUAD_MAX_X:
+        return np.float64(_sommerfeld(j, x))
+
+    # Crossover: integrate t^j/(e^{t-x}+1) on [0, T]; beyond T the Fermi factor
+    # decays like e^{-(t-x)} and the tail is negligible at float64.
+    T = max(x, 0.0) + 60.0
+    scale = math.exp(-float(log_gamma(j + 1.0)))
+
+    # Substitute t = u^2 so that t^j = u^{2j} is smooth at the origin.  For fractional
+    # j (e.g. j = 1/2) the raw integrand has an unbounded derivative at t = 0, which
+    # costs Gauss-Legendre about six digits; the substitution removes it.
+    def g(us):
+        ts = us * us
+        return 2.0 * us ** (2.0 * j + 1.0) / (np.exp(ts - x) + 1.0)
+
+    val = _quad_panels(g, 0.0, math.sqrt(T))
+    return np.float64(val * scale)
+
+
+def bose_einstein(j: float, x: float) -> np.float64:
+    """
+    Bose-Einstein integral G_j(x) = 1/Gamma(j+1) int_0^inf t^j/(e^{t-x}-1) dt, x < 0.
+
+    Defined only for x < 0 (the integrand has a pole at t = x otherwise).  For x < -1
+    the series sum_{n>=1} e^{nx}/n^{j+1} is used; otherwise quadrature.
+    """
+    j = float(j)
+    x = float(x)
+
+    if x >= 0.0:
+        raise ValueError("bose_einstein requires x < 0")
+
+    if x < _SERIES_MAX_X:
+        ex = math.exp(x)
+        total = 0.0
+        n = 1
+        while True:
+            term = ex ** n / n ** (j + 1.0)
+            total += term
+            if abs(term) <= _EPS * abs(total):
+                break
+            n += 1
+            if n > 5000:
+                break
+        return np.float64(total)
+
+    T = 60.0
+    scale = math.exp(-float(log_gamma(j + 1.0)))
+
+    # Same t = u^2 substitution as in fermi_dirac (smooths t^j at the origin).
+    def g(us):
+        ts = us * us
+        return 2.0 * us ** (2.0 * j + 1.0) / (np.exp(ts - x) - 1.0)
+
+    val = _quad_panels(g, 0.0, math.sqrt(T))
+    return np.float64(val * scale)
+
+
+# ---------------------------------------------------------------------------
+# Polylogarithm
+# ---------------------------------------------------------------------------
+
+def _polylog_series(s: float, z: float) -> float:
+    """
+    Li_s(z) = sum z^n/n^s by direct summation.
+
+    The stopping test accounts for the geometric tail: for z > 0 the remaining sum is
+    ~ z^N/(N^s (1-z)), i.e. 1/(1-z) times the last term.  So the last term must be
+    smaller than eps*|total|*(1-z), not just eps*|total| -- otherwise the truncation
+    error at z = 0.9999 is ~2e-8 relative, which is exactly what was measured before
+    this fix.
+    """
+    total = 0.0
+    comp = 0.0            # Neumaier compensation: at z = 0.9999 this loop runs ~4e5
+    term_pow = z          # terms, and naive summation leaves ~1e-12 relative error.
+    n = 1
+    gap = max(1.0 - abs(z), 1e-16)
+    while True:
+        term = term_pow / n ** s
+        t = total + term
+        if abs(total) >= abs(term):
+            comp += (total - t) + term
+        else:
+            comp += (term - t) + total
+        total = t
+        if abs(term) <= _EPS * abs(total) * gap:
+            break
+        n += 1
+        term_pow *= z
+        if n > 4000000:
+            break
+    return total + comp
+
+
+def _harmonic(n: int) -> float:
+    return math.fsum(1.0 / k for k in range(1, n + 1))
+
+
+def _polylog_erdelyi(s: float, z: float) -> float:
+    """
+    Jonquiere/Erdelyi expansion, convergent for |ln z| < 2 pi (i.e. z > e^{-2pi}):
+
+        Li_s(z) = sum_{k>=0} zeta(s-k) (ln z)^k / k! + Gamma(1-s) (-ln z)^{s-1}.
+
+    For integer n = s >= 1 the Gamma factor and the k = n-1 term of the sum are each
+    poles whose combination is finite (DLMF 25.12.12):
+
+        Li_n(z) = sum_{k != n-1} zeta(n-k) L^k/k! + L^{n-1}/(n-1)! (H_{n-1} - ln(-L)).
+
+    Each term is assembled in log space: zeta(s-k) reaches ~1e78 at k ~ 60, and the
+    product zeta(s-k) L^k/k! would otherwise overflow or cancel badly.
+    """
+    L = math.log(z)                 # negative for 0 < z < 1
+    absL = -L
+    log_absL = math.log(absL)
+
+    n_int = int(round(s))
+    is_int = abs(s - n_int) < 1e-12 and n_int >= 1
+    pole_k = n_int - 1 if is_int else -1
+
+    # For sk = s - k < 0 the functional equation is needed for zeta(sk), and its
+    # log|Gamma(1-sk)| factor grows by exactly one unit of argument per k.  Walk it
+    # incrementally (one Decimal log-gamma for the whole sum) instead of calling
+    # _loggamma_dec per term, which cost ~150 us each and made a single
+    # polylog(2, 0.6) take 4 ms.
+    ln2, lnpi = _ln_constants()
+    k_neg = max(0, int(math.ceil(s)))          # first k with s - k < 0
+    x_neg = 1.0 - s + k_neg                    # = 1 - (s - k_neg), always > 1
+    with localcontext() as ctx:
+        ctx.prec = _DEC_PREC
+        ln_gamma_x = _loggamma_dec(Decimal(x_neg)) if k_neg < 200 else Decimal(0)
+
+    total = 0.0
+    log_fac = 0.0                   # ln k!
+    small_streak = 0
+    for k in range(0, 200):
+        sk = s - k
+        if k == pole_k:
+            # skip: handled below via the (H_{n-1} - ln(-L)) combination
+            log_fac += math.log(k + 1)
+            continue
+
+        if abs(sk - 1.0) < 1e-13:
+            # zeta pole from a non-integer s landing exactly on 1; cannot occur for
+            # the k values we reach, but skip rather than divide by zero.
+            log_fac += math.log(k + 1)
+            continue
+
+        if sk > 0.0:
+            zk = float(zeta(sk))
+            if zk == 0.0:
+                sign, log_abs_zk = 0.0, 0.0
+            else:
+                sign, log_abs_zk = math.copysign(1.0, zk), math.log(abs(zk))
+        elif sk == 0.0:
+            sign, log_abs_zk = -1.0, math.log(0.5)
+        else:
+            # functional equation in log space, with ln Gamma(x) already at hand
+            x = 1.0 - sk
+            sinp = math.sin(math.pi * ((0.5 * sk) % 2.0))
+            if sinp == 0.0 or sk == math.floor(sk) and int(sk) % 2 == 0:
+                sign, log_abs_zk = 0.0, 0.0
+            else:
+                zom = _zeta_em(x)          # > 0 for x > 1
+                with localcontext() as ctx:
+                    ctx.prec = _DEC_PREC
+                    log_dec = (Decimal(sk) * ln2 + Decimal(sk - 1.0) * lnpi
+                               + Decimal(str(abs(sinp))).ln() + ln_gamma_x
+                               + Decimal(str(zom)).ln())
+                log_abs_zk = float(log_dec)
+                sign = 1.0 if sinp > 0 else -1.0
+
+        if sign == 0.0:
+            term = 0.0
+        else:
+            log_term = log_abs_zk + k * log_absL - log_fac
+            if log_term < -745.0:
+                term = 0.0
+            else:
+                term = math.copysign(math.exp(log_term), sign * (-1.0) ** k)
+        total += term
+        # Trivial zeta zeros interleave the series, and zeta(-2) evaluates to ~2e-18
+        # rather than exactly 0, so a single small term is not evidence of
+        # convergence: breaking on it truncates at k = 4 and costs ~2e-6 at z = 0.6.
+        # Require a streak of small terms instead.
+        if k > 2 and abs(term) <= _EPS * abs(total):
+            small_streak += 1
+            if small_streak >= 4:
+                break
+        else:
+            small_streak = 0
+        log_fac += math.log(k + 1)
+        # advance ln Gamma(x) -> ln Gamma(x + 1) for the next k
+        if sk < 0.0:
+            with localcontext() as ctx:
+                ctx.prec = _DEC_PREC
+                ln_gamma_x += Decimal(math.log(1.0 - sk))
+
+    if is_int:
+        log_coef = pole_k * log_absL - float(log_gamma(n_int))
+        # L^{n-1} = (-1)^{n-1} |L|^{n-1}, and L < 0 here: the sign must be restored.
+        coef = math.exp(log_coef) * (-1.0 if pole_k % 2 else 1.0)
+        # (-ln z) is positive here, so ln(-L) is real
+        total += coef * (_harmonic(pole_k) - log_absL)
+    else:
+        # Gamma(1-s) (-ln z)^{s-1}, valid for non-integer s.  log_gamma gives log|Gamma|,
+        # so the sign of Gamma(1-s) has to be restored by hand: Gamma is negative on
+        # (-1,0), (-3,-2), (-5,-4), ... i.e. where floor(x) is odd.  Dropping it makes
+        # Li_{1.5}(0.6) come out 5.87 instead of 0.798.
+        x = 1.0 - s
+        sign = -1.0 if (x < 0.0 and int(math.floor(x)) % 2 == 1) else 1.0
+        log_coef = float(log_gamma(x)) + (s - 1.0) * log_absL
+        if log_coef > -745.0:
+            total += sign * math.exp(log_coef)
+    return total
+
+
+def _polylog_cplx(s: complex, z: complex) -> complex:
+    """
+    Li_s(z) for complex s and z, principal branch (cut along [1, inf)).
+
+    |z| < 1/2                   power series, |z|^n geometric convergence
+    otherwise, |ln z| < 2 pi    Erdelyi expansion in powers of ln z
+    |ln z| >= 2 pi              ValueError: that expansion is the only continuation
+                                implemented, and it stops converging at |z| ~ 535
+
+    The two pieces are the same series the real path uses; only the branch bookkeeping
+    is simpler, since cmath.log keeps the imaginary part that log|z| throws away.
+    """
+    s = complex(s)
+    z = complex(z)
+
+    if z == 0.0:
+        return complex(0.0)
+    if z == 1.0:
+        # Li_s(1) = zeta(s); the series itself diverges for Re s <= 1 but the analytic
+        # continuation to z -> 1 from below lands on zeta(s) for Re s > 1 only.
+        return _zeta_cplx(s)
+
+    if abs(z) < 0.5:
+        total = 0.0j
+        zp = z                      # z^n
+        n = 1
+        az = abs(z)
+        while n <= 20000:
+            term = zp / n ** s
+            total += term
+            # Geometric tail: the remaining mass is ~1/(1-|z|) times the last term.
+            if abs(term) <= _EPS * abs(total) * (1.0 - az):
+                break
+            n += 1
+            zp *= z
+        return total
+
+    L = cmath.log(z)
+    # The Erdelyi series converges for |ln z| < 2 pi, but only barely: its term ratio is
+    # |ln z|/2pi, so at |ln z| = 6.2 (z ~ 500) it needs ~1000 terms and zeta(s-k) has
+    # overflowed long before.  Measured against mpmath, 100 terms hold 1e-14 out to
+    # |ln z| = 4.5 (|z| ~ 90); beyond that the error degrades steadily.  Refuse instead
+    # of returning a sum that silently stopped converging.
+    if abs(L) >= _POLYLOG_MAX_LN:
+        raise ValueError(
+            "polylog: complex branch supports |ln z| < 4.5 (|z| <~ 90); "
+            f"got |z| = {abs(z):.6g}"
+        )
+
+    # An integer s >= 1 puts a pole of the Gamma factor on top of the k = s-1 term of
+    # the sum; the finite combination is the DLMF 25.12.12 limit.
+    n_int = None
+    if s.imag == 0.0:
+        n = int(round(s.real))
+        if n >= 1 and abs(s.real - n) < 1e-12:
+            n_int = n
+    pole_k = n_int - 1 if n_int is not None else -1
+
+    # For real z > 1 the point sits on the branch cut.  The principal log(-L) puts it on
+    # the upper side; conjugating that logarithm moves the whole sum to the lower side,
+    # which is the convention mpmath and DLMF use for real arguments above the cut.
+    ln_negL = cmath.log(-L)
+    if z.imag == 0.0 and z.real > 1.0:
+        ln_negL = ln_negL.conjugate()
+
+    total = 0.0j
+    lpow = 1.0 + 0.0j           # L^k
+    log_fac = 0.0               # ln k!
+    small_streak = 0
+    converged = False
+    for k in range(0, 300):
+        if k != pole_k:
+            try:
+                term = _zeta_cplx(s - k) * lpow * math.exp(-log_fac)
+            except OverflowError:
+                raise ValueError(
+                    f"polylog: complex expansion did not converge for s = {s}, z = {z}"
+                ) from None
+            total += term
+            # Trivial zeta zeros interleave the series, so one small term is not
+            # convergence: at s = 1, z = 1/2 the k = 3 term is ~1e-19 because
+            # zeta(-2) = 0, and breaking there costs 1e-4 relative.
+            if k > 2 and abs(term) <= _EPS * abs(total):
+                small_streak += 1
+                if small_streak >= 4:
+                    converged = True
+                    break
+            else:
+                small_streak = 0
+        lpow *= L
+        log_fac += math.log(k + 1)
+    if not converged and z != 0.0:
+        raise ValueError(f"polylog: complex expansion did not converge for s = {s}, z = {z}")
+
+    if n_int is not None:
+        # L^{n-1}/(n-1)! * (H_{n-1} - ln(-L)).
+        total += (L ** pole_k) / math.factorial(pole_k) * (
+            _harmonic(pole_k) - ln_negL
+        )
+    else:
+        total += cmath.exp(_loggamma_cplx(1.0 - s) + (s - 1.0) * ln_negL)
+    return total
+
+
+def polylog(s: float | complex, z: float | complex) -> np.float64 | np.complex128:
+    """
+    Polylogarithm Li_s(z).
+
+    Real z <= 1 (np.float64 result):
+      |z| <= 1/2 and z < 0      direct power series
+      |z| > 1/2 (z < 1)         Erdelyi expansion in ln z
+      z = 1                     zeta(s) (s > 1)
+      z <= -1                   Li_s(z) = -F_{s-1}(ln(-z)) (Fermi-Dirac crossing)
+
+    Any complex argument (np.complex128 result): _polylog_cplx; |z| <~ 535.
+    """
+    if np.iscomplexobj(s) or np.iscomplexobj(z):
+        return np.complex128(_polylog_cplx(complex(s), complex(z)))
+
+    s = float(s)
+    z = float(z)
+
+    if z > 1.0:
+        raise ValueError("polylog requires real z <= 1 (complex branch not implemented)")
+
+    if z == 1.0:
+        return np.float64(float(zeta(s)))
+
+    if z <= -1.0:
+        # Li_s(-e^t) = -F_{s-1}(t)
+        return np.float64(-float(fermi_dirac(s - 1.0, math.log(-z))))
+
+    # -1 < z < 0: the power series converges geometrically (|z| < 1) and the
+    # Erdelyi expansion is unavailable because ln z is not real.
+    # For z above ~1/2 the Erdelyi expansion in powers of ln z converges very fast
+    # (ln z -> 0), so it covers z arbitrarily close to 1 without the 1/(1-z) stall of
+    # the power series.  Below 1/2 the plain series wins.
+    if z > 0.5:
+        return np.float64(_polylog_erdelyi(s, z))
+
+    return np.float64(_polylog_series(s, z))
+
+
+# ---------------------------------------------------------------------------
+# Debye
+# ---------------------------------------------------------------------------
+
+def debye(n: int, x: float) -> np.float64:
+    """
+    Debye function D_n(x) = n/x^n int_0^x t^n/(e^t - 1) dt.
+
+    Small x: Bernoulli series from t/(e^t-1) = sum_k B_k t^k/k!
+             D_n(x) = 1 - n x/(2(n+1)) + n x^2/(...) ... evaluated by expanding the
+             integrand and integrating term by term.
+    Large x: D_n(x) -> n Gamma(n+1) zeta(n+1)/x^n (plus an O(n e^{-x}) tail).
+    """
+    n = int(n)
+    x = float(x)
+    if n < 1:
+        raise ValueError("debye requires n >= 1")
+    if x < 0.0:
+        raise ValueError("debye requires x >= 0")
+    if x == 0.0:
+        return np.float64(1.0)
+
+    if x > 50.0:
+        # Gamma(n+1) zeta(n+1) = int_0^inf t^n/(e^t-1) dt
+        g = math.exp(float(log_gamma(n + 1.0)))
+        return np.float64(n * g * float(zeta(n + 1.0)) / x ** n)
+
+    # Quadrature with the removable singularity handled at t = 0.
+    def f(ts):
+        # t^n/(e^t - 1) -> t^{n-1} as t -> 0; np.where avoids 0/0 on the first node.
+        with np.errstate(divide="ignore", invalid="ignore"):
+            val = np.where(ts == 0.0, 0.0, ts ** n / np.expm1(ts))
+        return val
+
+    val = _quad_panels(f, 0.0, x, npanel=max(8, int(x * 4)), npts=20)
+    return np.float64(n * val / x ** n)

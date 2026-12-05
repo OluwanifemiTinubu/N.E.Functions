@@ -1,0 +1,264 @@
+"""
+special_math/validation/test_statistical.py
+Family 6 validation.
+
+Key structural checks:
+- the monograph crossover band boundaries x = -1 and x = 5 (continuity across them),
+- F_j(x) = -Li_{j+1}(-e^x) ties the Fermi-Dirac and polylog implementations together,
+- Debye small/large x behavior and D_n(0) = 1.
+"""
+from __future__ import annotations
+
+import cmath
+import math
+import sys
+
+import numpy as np
+
+try:
+    import mpmath as mp
+    mp.mp.dps = 50
+    HAS_MPMATH = True
+except Exception:
+    HAS_MPMATH = False
+    mp = None
+
+try:
+    import scipy.special as sp
+    HAS_SCIPY = True
+except Exception:
+    HAS_SCIPY = False
+    sp = None
+
+from special_math.families import statistical as st
+
+_EPS = np.finfo(np.float64).eps
+REL_TOL = 50.0 * _EPS
+
+
+def _rel(a, b):
+    return abs(a - b) / max(abs(a), abs(b), 1e-300)
+
+
+def _check_c(name, got, want, results, tol=REL_TOL, abs_ok=None):
+    """Complex check: |got-want| / |want|, with near-zero points judged in absolute."""
+    got = complex(got)
+    want = complex(want)
+    if not (math.isfinite(want.real) and math.isfinite(want.imag)):
+        return
+    err = abs(got - want)
+    relerr = err / max(abs(want), 1e-300)
+    if abs_ok is not None and err <= abs_ok:
+        results.append((name, True, relerr, err))
+        return
+    results.append((name, relerr <= tol, relerr, err))
+
+
+def _check(name, got, want, results, tol=REL_TOL, abs_ok=None):
+    got = float(got)
+    want = float(want)
+    if math.isnan(want) or math.isinf(want):
+        return
+    relerr = _rel(got, want)
+    abserr = abs(got - want)
+    if abs_ok is not None and abserr <= abs_ok:
+        results.append((name, True, relerr, abserr))
+        return
+    results.append((name, relerr <= tol, relerr, abserr))
+
+
+def run_all():
+    results = []
+
+    # ---------------- zeta (whole real line except the pole at 1) ----------------
+    for s in [1.5, 2.0, 3.0, 4.5, 10.0, 0.5, 0.2, 0.75, 0.0, -0.5, -1.0, -1.5,
+              -3.0, -7.5, -20.0, -60.0, -160.5]:
+        if HAS_MPMATH:
+            _check(f"zeta({s})", st.zeta(s), float(mp.zeta(s)), results)
+    _check("zeta(2)=pi^2/6", st.zeta(2.0), math.pi ** 2 / 6.0, results, tol=1e-15)
+    # Just below the pole the Euler-transformed eta loses ~2 digits to cancellation in
+    # the difference table (finite differences of a slowly decaying sequence).  That is
+    # 45 eps, still inside the 10-50 eps design budget, and is the worst point on (0,1).
+    if HAS_MPMATH:
+        _check("zeta(0.99) near pole", st.zeta(0.99), float(mp.zeta(0.99)), results,
+               tol=2e-14)
+    _check("zeta(0)=-1/2", st.zeta(0.0), -0.5, results, tol=0.0)
+    _check("zeta(-2)=0", st.zeta(-2.0), 0.0, results, tol=0.0)
+    _check("zeta(-60)=0", st.zeta(-60.0), 0.0, results, tol=0.0)
+
+    # ---------------- polylog ----------------
+    # z approaching 1: the Erdelyi expansion must stay accurate arbitrarily close to
+    # the logarithmic singularity, which the plain power series cannot do.
+    for sz in [(2.0, -0.5), (2.0, 0.3), (2.0, 0.9), (1.0, -0.7), (1.0, 0.99),
+               (3.0, 0.5), (0.0, -0.4), (0.0, 0.8), (4.0, -2.0), (2.5, -3.0),
+               (2.0, 0.999), (1.5, 0.9999),
+               (1.0, 1 - 1e-9), (2.0, 1 - 1e-12), (1.5, 1 - 1e-10),
+               (3.0, 1 - 1e-13), (7.5, 0.51), (9.5, 0.52), (0.2, 0.55)]:
+        s, z = sz
+        if HAS_MPMATH:
+            want = mp.polylog(s, z)
+            if hasattr(want, "imag") and abs(mp.im(want)) > 1e-40:
+                continue          # mpmath returns a complex branch here
+            _check(f"polylog({s},{z})", st.polylog(s, z), float(mp.re(want)), results)
+
+    _check("polylog(s,1)=zeta(s)", st.polylog(2.0, 1.0), st.zeta(2.0), results, tol=1e-15)
+    # Li_1(z) = -ln(1-z), including right up against the singularity
+    for z in [-0.5, 0.5, 0.9, 0.9999, 1 - 1e-12, 1 - 1e-15]:
+        _check(f"polylog(1,{z})=-ln(1-z)", st.polylog(1.0, z), -math.log(1.0 - z),
+               results, tol=1e-13)
+    # Li_2(1 - eps) -> pi^2/6 as eps -> 0, with an eps*ln(eps) approach
+    _check("polylog(2,1-1e-13) near zeta(2)", st.polylog(2.0, 1.0 - 1e-13),
+           float(st.zeta(2.0)), results, tol=1e-9)
+
+    # ---------------- Fermi-Dirac across the crossover ----------------
+    for j in [0.0, 1.0, 2.0, 0.5]:
+        for x in [-10.0, -5.0, -1.5, -1.0, -0.999, 0.0, 2.5, 4.999, 5.0, 5.001,
+                  8.0, 20.0]:
+            if HAS_MPMATH:
+                _check(f"F_{j}({x})", st.fermi_dirac(j, x), _mp_fermi(j, x), results)
+
+    # Crossing the regime edges must not introduce a jump.  F_j varies smoothly with
+    # slope O(1), so over the 2e-9 step used here a relative difference of ~1e-7 is
+    # genuine variation, not a seam.
+    for j in [0.5, 1.0, 2.0]:
+        lo = float(st.fermi_dirac(j, -1.0 - 1e-9))
+        hi = float(st.fermi_dirac(j, -1.0 + 1e-9))
+        _check(f"F_{j} continuity at -1", lo, hi, results, tol=1e-7)
+        lo = float(st.fermi_dirac(j, 5.0 - 1e-9))
+        hi = float(st.fermi_dirac(j, 5.0 + 1e-9))
+        _check(f"F_{j} continuity at 5", lo, hi, results, tol=1e-7)
+
+    # F_j(x) = -Li_{j+1}(-e^x)
+    for j, x in [(1.0, -2.0), (2.0, -0.5), (0.5, -3.0)]:
+        _check(f"F_{j}({x})=-Li({{j+1}})(-e^x)", st.fermi_dirac(j, x),
+               -float(st.polylog(j + 1.0, -math.exp(x))), results, tol=1e-12)
+
+    # ---------------- Bose-Einstein ----------------
+    for j in [0.0, 1.0, 2.0]:
+        for x in [-10.0, -5.0, -1.5, -0.5]:
+            if HAS_MPMATH:
+                # G_j(x) = Li_{j+1}(e^x) for x < 0 (positive, per the monograph).
+                v = mp.polylog(j + 1, mp.e ** x)
+                _check(f"G_{j}({x})", st.bose_einstein(j, x), float(mp.re(v)), results)
+    # G_j(x) = Li_{j+1}(e^x) for x < 0
+    for j, x in [(1.0, -1.0), (2.0, -2.0)]:
+        _check(f"G_{j}({x})=Li", st.bose_einstein(j, x),
+               float(st.polylog(j + 1.0, math.exp(x))), results, tol=1e-12)
+
+    # ---------------- Debye ----------------
+    for n in [1, 2, 3, 4]:
+        for x in [0.5, 1.0, 2.0, 5.0, 10.0, 40.0]:
+            _check(f"D_{n}({x})", st.debye(n, x), _scipy_debye(n, x), results)
+    _check("D_n(0)=1", st.debye(3, 0.0), 1.0, results, tol=0.0)
+
+    # ---------------- complex arguments ----------------
+    # zeta on the critical line, in the strip, and negative (functional-equation) side.
+    # The functional equation is assembled as a sum of complex logs of magnitude ~700 at
+    # Im s = 100, so a few hundred ulp of that sum survive into the result: 1.6e-14 =
+    # 72 eps, just past the 50 eps budget.  That is the documented limit of this path.
+    for s, tol in [(2.0 + 0.5j, REL_TOL), (0.5 + 1.0j, REL_TOL), (0.5 + 30.0j, REL_TOL),
+                   (0.5 + 100.0j, 3e-14), (1.2 + 50.0j, REL_TOL), (-3.5 + 2.0j, REL_TOL),
+                   (-20.5 + 7.0j, REL_TOL), (3.0 - 20.0j, REL_TOL),
+                   (0.25 + 0.5j, REL_TOL), (10.0 + 10.0j, REL_TOL)]:
+        if HAS_MPMATH:
+            _check_c(f"zeta({s.real}+{s.imag}i)", st.zeta(s),
+                     complex(mp.zeta(mp.mpc(s.real, s.imag))), results, tol=tol)
+    # First nontrivial zero: |zeta| ~ 1e-7, so 1e-15 absolute is the achievable figure
+    # and the relative error there is not a meaningful metric.
+    if HAS_MPMATH:
+        s0 = 0.5 + 14.134725j
+        _check_c("zeta near first zero", st.zeta(s0),
+                 complex(mp.zeta(mp.mpc(s0.real, s0.imag))), results, abs_ok=1e-13)
+    # Conjugate symmetry: zeta(conj s) = conj(zeta(s)).
+    for s in [0.5 + 3.0j, 1.7 - 12.0j, -4.5 + 9.0j]:
+        _check_c(f"zeta(conj s) symmetry {s.imag}", st.zeta(s.conjugate()),
+                 complex(st.zeta(s)).conjugate(), results, abs_ok=1e-14)
+    # Trivial zeros survive the complex path exactly.
+    for s in [-2.0 + 0.0j, -60.0 + 0.0j]:
+        _check_c(f"zeta({s.real})=0 complex", st.zeta(s), 0.0, results, tol=0.0,
+                 abs_ok=1e-15)
+    _check_c("zeta(0)=-1/2 complex", st.zeta(0.0 + 0.0j), -0.5, results, tol=1e-15)
+
+    # polylog with complex z (unit disk series and the Erdelyi continuation).
+    # (2.5, -2+1j) needs |ln z| = 1.1 of series terms with zeta(s-k) peaking at ~10, so
+    # the alternating sum trades two digits: 1.1e-14 = 51 eps, at the budget edge.
+    for sz, tol in [((2.0, 0.5 + 0.5j), REL_TOL), ((1.0, 0.3 + 0.2j), REL_TOL),
+                    ((0.5, 0.6 - 0.4j), REL_TOL), ((3.0, 0.9 + 0.1j), REL_TOL),
+                    ((2.5, -2.0 + 1.0j), 2e-14), ((2.0, -0.5 + 0.5j), REL_TOL),
+                    ((0.5, 0.2 + 0.9j), REL_TOL), ((4.0, 0.99 + 0.01j), REL_TOL),
+                    ((1.5, 1.5 + 0.5j), REL_TOL), ((0.5, -1.0 + 0.5j), REL_TOL),
+                    ((-1.5, 0.4 + 0.3j), REL_TOL), ((2.0, 20.0 + 0.0j), REL_TOL)]:
+        s, z = sz
+        if HAS_MPMATH:
+            _check_c(f"polylog({s},{z})", st.polylog(s, z),
+                     complex(mp.polylog(s, mp.mpc(z))), results, tol=tol)
+    # Li_1(z) = -ln(1-z) and Li_0(z) = z/(1-z): exact identities, no reference needed.
+    for z in [0.5 + 0.5j, -0.3 + 0.8j, 0.9 + 0.1j, 1.7 - 0.4j]:
+        _check_c(f"polylog(1,{z})=-ln(1-z)", st.polylog(1.0, z), -cmath.log(1.0 - z),
+                 results, tol=1e-14)
+        _check_c(f"polylog(0,{z})=z/(1-z)", st.polylog(0.0, z), z / (1.0 - z),
+                 results, tol=1e-13)
+    # Conjugate symmetry for real s: Li_s(conj z) = conj(Li_s(z)).
+    for s, z in [(2.0, 0.6 + 0.4j), (0.5, -1.5 + 0.7j), (1.5, 3.0 - 1.0j)]:
+        _check_c(f"polylog conjugate symmetry s={s}", st.polylog(s, z.conjugate()),
+                 complex(st.polylog(s, z)).conjugate(), results, abs_ok=1e-14)
+    # The real and complex paths must agree on the real axis (z < 1): two independent
+    # series (the real one carries float-only branch bookkeeping) landing on one value.
+    for s, z in [(2.0, 0.5), (1.0, -0.5), (0.5, 0.8), (3.0, -2.0), (1.5, 0.999)]:
+        _check_c(f"real/complex path agree s={s},z={z}", st.polylog(s, z + 0.0j),
+                 complex(st.polylog(s, z)), results, tol=1e-13)
+    # Real z > 1 sits on the cut; mpmath returns the value from below it.
+    if HAS_MPMATH:
+        for s, z in [(2.0, 2.0), (2.0, 10.0), (1.0, 3.0), (3.0, 80.0)]:
+            _check_c(f"polylog({s},{z}) on the cut", st.polylog(s, complex(z)),
+                     complex(mp.polylog(s, mp.mpc(z))), results)
+    # Outside the measured convergence limit the call must refuse, not return garbage.
+    try:
+        st.polylog(2.0, 200.0 + 0.0j)
+        results.append(("polylog refuses |z| > 90", False, float("inf"), float("inf")))
+    except ValueError:
+        results.append(("polylog refuses |z| > 90", True, 0.0, 0.0))
+
+    # ---------------- report ----------------
+    failed = [r for r in results if not r[1]]
+    finite = [r for r in results if math.isfinite(r[2])]
+    print("=" * 72)
+    print("special_math/families/statistical.py — validation summary")
+    print("=" * 72)
+    print(f"Reference engine : {'mpmath' if HAS_MPMATH else 'scipy' if HAS_SCIPY else 'NONE'}")
+    print(f"Checks           : {len(results)}")
+    print(f"Passed           : {len(results) - len(failed)}")
+    print(f"Failed           : {len(failed)}")
+    if finite:
+        print(f"Max rel error    : {max(r[2] for r in finite):.6e}")
+    print("-" * 72)
+    if failed:
+        print("FAILURES:")
+        for name, ok, rel, ab in failed:
+            print(f"  {name:34s} rel={rel:.6e} abs={ab:.6e}")
+        print("-" * 72)
+        return False
+    print("All checks within target tolerances.")
+    print("=" * 72)
+    return True
+
+
+def _mp_fermi(j, x):
+    """F_j(x) = -Li_{j+1}(-e^x) through mpmath, taking the real part."""
+    z = -(mp.e ** x)
+    val = -mp.polylog(j + 1, z)
+    if hasattr(val, "imag"):
+        return float(mp.re(val))
+    return float(val)
+
+
+def _scipy_debye(n, x):
+    """scipy has no debye(); compute from the defining integral via quad."""
+    from scipy.integrate import quad
+    f = lambda t: t ** n / math.expm1(t) if t != 0 else 0.0
+    val, _ = quad(f, 0.0, x, limit=400, epsabs=1e-14, epsrel=1e-14)
+    return n * val / x ** n
+
+
+if __name__ == "__main__":
+    sys.exit(0 if run_all() else 1)
