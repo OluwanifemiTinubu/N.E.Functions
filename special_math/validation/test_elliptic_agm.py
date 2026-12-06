@@ -33,7 +33,7 @@ except Exception:  # pragma: no cover - scipy not installed or version too old
 
 from special_math.core import elliptic_agm as ea
 
-EPS = float(ea._EPS)
+from special_math._scaling import EPS
 REL_TOL = 50.0 * EPS
 _FP64_TINY = np.finfo(np.float64).tiny
 

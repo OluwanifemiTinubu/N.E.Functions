@@ -52,10 +52,10 @@ from decimal import Decimal, localcontext
 
 import numpy as np
 
-from .exponential import EULER_GAMMA
+from .._scaling import EPS
+from .._types import as_decimal
 from .gamma import log_gamma
 
-_EPS = np.finfo(np.float64).eps
 _PI = math.pi
 _DEC_PREC = 80
 
@@ -104,10 +104,6 @@ __all__ = [
 # helpers
 # ---------------------------------------------------------------------------
 
-def _dec(x: float) -> Decimal:
-    return Decimal(float(x))
-
-
 def _eps_dec(guard: int = 5) -> Decimal:
     return Decimal(10) ** (-(_DEC_PREC - guard))
 
@@ -141,7 +137,7 @@ def _hankel_series(nu: float, x: float):
                 break        # minimum-term truncation: this term would grow again
             total += t
             last = t
-            if abs(t) <= _EPS * abs(total):
+            if abs(t) <= EPS * abs(total):
                 break
         return total
 
@@ -199,13 +195,13 @@ def _j1_series_dec(xd: Decimal) -> Decimal:
 def _j0_series(x: float) -> float:
     with localcontext() as ctx:
         ctx.prec = _DEC_PREC
-        return float(_j0_series_dec(_dec(x)))
+        return float(_j0_series_dec(as_decimal(x)))
 
 
 def _j1_series(x: float) -> float:
     with localcontext() as ctx:
         ctx.prec = _DEC_PREC
-        return float(_j1_series_dec(_dec(x)))
+        return float(_j1_series_dec(as_decimal(x)))
 
 
 def bessel_j0(x: float) -> np.float64:
@@ -238,7 +234,7 @@ def _y0_series(x: float) -> float:
     """
     with localcontext() as ctx:
         ctx.prec = _DEC_PREC
-        xd = _dec(x)
+        xd = as_decimal(x)
         lnx = (xd / 2).ln() + _GAMMA_DEC
         x2 = xd * xd
         total = Decimal(0)
@@ -264,7 +260,7 @@ def _y1_series(x: float) -> float:
     """
     with localcontext() as ctx:
         ctx.prec = _DEC_PREC
-        xd = _dec(x)
+        xd = as_decimal(x)
         lnx = (xd / 2).ln() + _GAMMA_DEC
         x2 = xd * xd
         term = xd / 2          # (x/2)^{2k+1}/(k!(k+1)!) at k = 0
@@ -393,7 +389,7 @@ def _i0_series(x: float) -> float:
         total += term
         k += 1
         term *= x2 / (4.0 * k * k)
-        if term <= _EPS * total:
+        if term <= EPS * total:
             break
         if k > 2000 or total > 1e300:
             break
@@ -409,7 +405,7 @@ def _i1_series(x: float) -> float:
         total += term
         k += 1
         term *= x2 / (4.0 * k * (k + 1))
-        if term <= _EPS * total:
+        if term <= EPS * total:
             break
         if k > 2000 or total > 1e300:
             break
@@ -504,7 +500,7 @@ def _k0_series(x: float) -> float:
     """
     with localcontext() as ctx:
         ctx.prec = _DEC_PREC
-        xd = _dec(x)
+        xd = as_decimal(x)
         eps = _eps_dec()
         # I0 in decimal (positive series)
         x2 = xd * xd / 4
@@ -542,7 +538,7 @@ def _k1_series(x: float) -> float:
     """
     with localcontext() as ctx:
         ctx.prec = _DEC_PREC
-        xd = _dec(x)
+        xd = as_decimal(x)
         eps = _eps_dec()
         x2 = xd * xd / 4
         # I1 in decimal
@@ -584,7 +580,7 @@ def _k_asym_scaled(nu: float, x: float) -> float:
             term *= a[1] / x
         else:
             term *= a[k + 1] / (a[k] * x)
-        if abs(term) <= _EPS * abs(total):
+        if abs(term) <= EPS * abs(total):
             break
     return math.sqrt(_PI / (2.0 * x)) * total
 
@@ -659,7 +655,7 @@ def _airy_maclaurin(x: float):
     """
     with localcontext() as ctx:
         ctx.prec = _DEC_PREC
-        xd = _dec(x)
+        xd = as_decimal(x)
         eps = _eps_dec()
         # f
         f = Decimal(1)
@@ -703,7 +699,7 @@ def _airy_c(coeffs: int, zeta: float):
         c *= (6.0 * k - 5.0) * (6.0 * k - 3.0) * (6.0 * k - 1.0) / (
             216.0 * k * (2.0 * k - 1.0))
         out.append(c)
-        if c <= _EPS:
+        if c <= EPS:
             break
     return out
 
@@ -722,7 +718,7 @@ def _airy_asym(x: float):
                 break
             prev = term
             u += (-term if k % 2 else term)
-            if term <= _EPS * abs(u):
+            if term <= EPS * abs(u):
                 break
         pref = 0.5 / math.sqrt(_PI) * x ** -0.25 * math.exp(-zeta)
         ai = pref * u
@@ -736,7 +732,7 @@ def _airy_asym(x: float):
                 break
             prev = term
             v += term
-            if term <= _EPS * abs(v):
+            if term <= EPS * abs(v):
                 break
         bi = (1.0 / math.sqrt(_PI)) * x ** -0.25 * math.exp(zeta) * v
         return ai, bi
@@ -790,7 +786,7 @@ def _struve_series(nu: float, x: float) -> float:
     """H_nu(x) = sum_k (-1)^k (x/2)^{2k+nu+1} / (Gamma(k+3/2) Gamma(k+nu+3/2))."""
     with localcontext() as ctx:
         ctx.prec = _STRUVE_PREC
-        xd = _dec(x)
+        xd = as_decimal(x)
         eps = Decimal(10) ** (-(_STRUVE_PREC - 5))
         # Only the k = 0 term needs Gamma; subsequent terms follow the exact ratio
         #   term_k / term_{k-1} = -(x/2)^2 / ((k+1/2)(k+nu+1/2)),
@@ -846,7 +842,7 @@ def _struve_asym(nu: float, x: float) -> float:
         # For x >> 1 the terms shrink like (2/x)^(2m) and reach round-off after two or
         # three of them, long before the m < 200 cap; stopping at the cap made h0(200)
         # do 100 pointless iterations, each with two log-gamma evaluations.
-        if abs(term) <= _EPS * (abs(s) + abs(y)):
+        if abs(term) <= EPS * (abs(s) + abs(y)):
             break
     return y + s / _PI
 

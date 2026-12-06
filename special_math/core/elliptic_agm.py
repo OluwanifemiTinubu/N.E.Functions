@@ -35,18 +35,19 @@ import math
 
 import numpy as np
 
+from .._scaling import EPS
+
 # ---------------------------------------------------------------------------
 # float64 constants
 # ---------------------------------------------------------------------------
 
-_EPS = np.finfo(np.float64).eps
 _FLOAT64_MIN = np.finfo(np.float64).tiny
 _FLOAT64_MAX = np.finfo(np.float64).max
 
 _INF = np.float64(float("inf"))
 
 # Tolerance anchors.
-_RTOL_AGM = np.float64(1.0) * _EPS
+_RTOL_AGM = np.float64(1.0) * EPS
 
 # Deviation tolerance for the duplication loops. The cubic correction that follows
 # the loop drives the residual well below this, so 1e-5 already reaches ~1e-15.
@@ -77,7 +78,7 @@ __all__ = [
     "carlson_rc",
     "carlson_rd",
     "carlson_rj",
-    "_EPS",
+    "EPS",
     "_RTOL_CARLSON",
 ]
 

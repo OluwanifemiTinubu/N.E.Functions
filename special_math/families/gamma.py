@@ -29,10 +29,8 @@ import math
 
 import numpy as np
 
+from .._scaling import EPS
 from ..core.fractions import modified_lentz
-
-_EPS = np.finfo(np.float64).eps
-_EULER_GAMMA = 0.57721566490153286060651209008240243104215933593992
 
 # Gamma overflows float64 once Gamma(z) > DBL_MAX, i.e. z >~ 171.624.
 _GAMMA_OVERFLOW = 171.624
@@ -220,7 +218,7 @@ def _gammainc_lower_series(s: float, x: float) -> float:
     while True:
         term *= x / (s + n)
         total += term
-        if abs(term) <= _EPS * abs(total):
+        if abs(term) <= EPS * abs(total):
             break
         n += 1
         if n > 100000:
@@ -245,7 +243,7 @@ def _gammainc_upper_cf(s: float, x: float) -> float:
             return xv + 1.0 - s
         return xv + 2.0 * k + 1.0 - s
 
-    denom = float(modified_lentz(a, b, np.float64(x), tol=float(_EPS)))
+    denom = float(modified_lentz(a, b, np.float64(x), tol=float(EPS)))
     return math.exp(s * math.log(x) - x) / denom
 
 
@@ -338,7 +336,7 @@ def _betacf(a: float, b: float, x: float) -> float:
     def b_k(k, xv):
         return 1.0
 
-    return float(modified_lentz(a_k, b_k, np.float64(x), tol=float(_EPS)))
+    return float(modified_lentz(a_k, b_k, np.float64(x), tol=float(EPS)))
 
 
 def betainc(a: float, b: float, x: float) -> np.float64:

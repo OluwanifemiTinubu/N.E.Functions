@@ -26,9 +26,9 @@ import math
 
 import numpy as np
 
+from .._scaling import EPS
 from ..core.elliptic_agm import agm, carlson_rf, carlson_rd, carlson_rj
 
-_EPS = np.finfo(np.float64).eps
 _HALF_PI = 0.5 * math.pi
 
 __all__ = [
@@ -84,7 +84,7 @@ def ellipe(k: float) -> np.float64:
         c_next = 0.5 * (a - b)
         a, b, c = a_next, b_next, c_next
         factor *= 2.0
-        if abs(c) <= _EPS * abs(a):
+        if abs(c) <= EPS * abs(a):
             break
 
     K = _HALF_PI / a
@@ -213,7 +213,7 @@ def _landen_chain(k: float):
         a_list.append(a_next)
         c_list.append(c_next)
         a, b, c = a_next, b_next, c_next
-        if abs(c) <= _EPS * abs(a):
+        if abs(c) <= EPS * abs(a):
             break
     return a_list, c_list
 

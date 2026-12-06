@@ -28,7 +28,7 @@ except Exception:  # pragma: no cover - mpmath not installed
 
 from special_math.core import fractions as fl
 
-EPS = float(fl._EPS)
+from special_math._scaling import EPS
 REL_TOL = 50.0 * EPS
 _ABS_TOL_NEAR_ZERO = np.float64(2.0) * np.float64(2.0) * EPS
 

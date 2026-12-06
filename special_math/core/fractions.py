@@ -17,11 +17,13 @@ from __future__ import annotations
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from .._scaling import EPS
+from .._types import as_array_1d
+
 # ---------------------------------------------------------------------------
 # float64 constants
 # ---------------------------------------------------------------------------
 
-_EPS = np.finfo(np.float64).eps
 _FP64_MIN = np.finfo(np.float64).tiny  # ~2.225e-308
 
 # Safeguard floor for denominators in modified Lentz: if a computed denominator
@@ -38,14 +40,14 @@ _TINY_DENOM = np.float64(1e-150)
 
 # Convergence tolerance on |C_k D_k - 1|. Default favors float64 roundoff targets
 # while remaining usable across parameter regimes; callers can tighten/loosen.
-_DEFAULT_TOL = np.float64(3.0) * _EPS
+_DEFAULT_TOL = np.float64(3.0) * EPS
 
 # Maximum iterations before forced termination (safety cap).
 _MAX_ITER = 2000
 
 __all__ = [
     "modified_lentz",
-    "_EPS",
+    "EPS",
     "_DEFAULT_TOL",
     "_MAX_ITER",
     "_TINY_DENOM",
@@ -120,7 +122,7 @@ def modified_lentz(
     if tol is None:
         tol = float(_DEFAULT_TOL)
 
-    x_in = np.asarray(x, dtype=np.float64)
+    x_in = as_array_1d(x)
     scalar_out = x_in.ndim == 0
     x_arr = x_in.ravel()
 
@@ -136,8 +138,8 @@ def modified_lentz(
 
     # x-independent arrays: borrow Lentz logic but broadcast over x in the scalar path.
     # a and b are 1D arrays indexed by k (b[0] = b_0, a[0] = a_1, b[1] = b_1, a[1] = a_2, ...).
-    a_arr = np.asarray(a, dtype=np.float64).ravel()
-    b_arr = np.asarray(b, dtype=np.float64).ravel()
+    a_arr = as_array_1d(a, "a").ravel()
+    b_arr = as_array_1d(b, "b").ravel()
     if b_arr.size == 0:
         raise ValueError("b sequence must be non-empty (b_0 required)")
     if a_arr.size != b_arr.size - 1:

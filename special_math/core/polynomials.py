@@ -23,11 +23,13 @@ from __future__ import annotations
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from .._scaling import EPS
+from .._types import as_array_1d
+
 # ---------------------------------------------------------------------------
 # float64 constants
 # ---------------------------------------------------------------------------
 
-_EPS = np.finfo(np.float64).eps          # ~ 2.220446049250313e-16
 _FLOAT64_MIN = np.finfo(np.float64).tiny  # ~ 2.2250738585072014e-308
 _FLOAT64_MAX = np.finfo(np.float64).max   # ~ 1.7976931348623157e+308
 
@@ -36,22 +38,15 @@ __all__ = [
     "horner_deriv",
     "clenshaw_chebyshev",
     "clenshaw_chebyshev_interval",
-    "_EPS",
+    "EPS",
     "_FLOAT64_MIN",
     "_FLOAT64_MAX",
 ]
 
 
 # ---------------------------------------------------------------------------
-# Helper: coerce a scalar/array to a float64 ndarray and validate non-empty.
+# Helper: see .._types for the scalar/array coercion every entry point shares.
 # ---------------------------------------------------------------------------
-
-def _to_float64_array(x: ArrayLike) -> NDArray[np.float64]:
-    arr = np.asarray(x, dtype=np.float64)
-    if arr.ndim > 1:
-        raise ValueError("x must be a scalar or a 1D array")
-    return arr
-
 
 def _scalar_float64(x: float) -> np.float64:
     return np.float64(x)
@@ -88,7 +83,7 @@ def horner(coeffs: ArrayLike, x: ArrayLike) -> np.float64 | NDArray[np.float64]:
     c = np.asarray(coeffs, dtype=np.float64).ravel()
     if c.size == 0:
         raise ValueError("coeffs must be non-empty")
-    x_arr = _to_float64_array(x)
+    x_arr = as_array_1d(x)
     scalar_out = x_arr.ndim == 0
 
     acc = c[-1]
@@ -124,7 +119,7 @@ def horner_deriv(coeffs: ArrayLike, x: ArrayLike) -> tuple[np.float64, np.float6
     c = np.asarray(coeffs, dtype=np.float64).ravel()
     if c.size == 0:
         raise ValueError("coeffs must be non-empty")
-    x_arr = _to_float64_array(x)
+    x_arr = as_array_1d(x)
     scalar_out = x_arr.ndim == 0
 
     # Forward recurrence:
@@ -212,7 +207,7 @@ def clenshaw_chebyshev(
     a = np.asarray(coeffs, dtype=np.float64).ravel()
     if a.size == 0:
         raise ValueError("coeffs must be non-empty")
-    u_arr = _to_float64_array(u)
+    u_arr = as_array_1d(u)
     scalar_out = u_arr.ndim == 0
 
     n = a.size - 1
@@ -261,7 +256,7 @@ def clenshaw_chebyshev_interval(
     """
     if x_max <= x_min:
         raise ValueError("x_max must be greater than x_min for an interval map")
-    x_arr = _to_float64_array(x)
+    x_arr = as_array_1d(x)
     scalar_out = x_arr.ndim == 0
 
     # Affine map to [-1, 1]: u = (2*x - (a+b)) / (b-a)

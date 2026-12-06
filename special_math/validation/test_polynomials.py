@@ -60,9 +60,10 @@ except Exception:  # pragma: no cover
 
 
 # ----- float64 constants from the implementation -----
-from special_math.core.polynomials import _EPS, _FLOAT64_MIN, _FLOAT64_MAX
+from special_math._scaling import EPS
+from special_math.core.polynomials import _FLOAT64_MIN, _FLOAT64_MAX
 
-EPS = float(_EPS)  # ~2.220446049250313e-16
+# EPS is binary64 unit roundoff, ~2.220446049250313e-16
 
 # Tolerance anchors (relative, per spec)
 REL_TOL_WELL = 50.0 * EPS  # ~1.11e-14 upper bound for well-conditioned knots

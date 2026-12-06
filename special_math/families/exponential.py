@@ -36,9 +36,8 @@ from decimal import Decimal, localcontext
 
 import numpy as np
 
-_EPS = np.finfo(np.float64).eps
-_EULER_GAMMA = np.float64(0.57721566490153286060651209008240243104215933593992)
-_LN_DBL_MAX = np.float64(math.log(np.finfo(np.float64).max))   # ~709.7827
+from .._scaling import EPS, EULER_GAMMA, LN_DBL_MAX
+from .._types import as_decimal
 
 _HALF_SQRT_PI_2 = np.float64(0.5 * math.sqrt(math.pi / 2.0))   # sqrt(pi/8)
 _HALF_PI = np.float64(0.5 * math.pi)
@@ -66,31 +65,13 @@ __all__ = [
     "EULER_GAMMA",
 ]
 
-EULER_GAMMA = _EULER_GAMMA
-
 
 # ---------------------------------------------------------------------------
 # helpers
 # ---------------------------------------------------------------------------
 
-def _dec(x: float) -> Decimal:
-    # Decimal(float) is exact (binary value), which is what we want: the series is
-    # then evaluated for the *same* argument the caller supplied.
-    return Decimal(float(x))
-
-
 def _to_float(d: Decimal) -> float:
     return float(d)
-
-
-def _exp_neg_x2(x: float) -> float:
-    """Accurate exp(-x^2) using an exactly-compensated square (see Family 1)."""
-    p = x * x
-    if hasattr(math, "fma"):
-        err = math.fma(x, x, -p)
-    else:  # pragma: no cover
-        err = 0.0
-    return math.exp(-p) * (1.0 - err)
 
 
 # ---------------------------------------------------------------------------
@@ -101,7 +82,7 @@ def _ei_series(x: float) -> float:
     """Ei(x) = gamma + ln x + sum_{n>=1} x^n/(n n!), in 60-digit arithmetic."""
     with localcontext() as ctx:
         ctx.prec = _DEC_PREC
-        xd = _dec(x)
+        xd = as_decimal(x)
         term = xd
         total = xd
         n = 1
@@ -133,7 +114,7 @@ def _ei_asymptotic(x: float) -> float:
         n += 1
         if n > 2000:
             break
-    if x > _LN_DBL_MAX:
+    if x > LN_DBL_MAX:
         # e^x itself overflows; the value is not representable in float64.
         return float("inf")
     return float(math.exp(float(x)) * float(total) / float(x))
@@ -156,7 +137,7 @@ def ei(x: float) -> np.float64:
     if x < 0.0:
         return np.float64(-e1(-x))
 
-    if x > _LN_DBL_MAX:
+    if x > LN_DBL_MAX:
         return np.float64(float("inf"))
 
     if x > _EI_ASYM_MIN:
@@ -170,7 +151,7 @@ def _e1_series(x: float) -> float:
     """E1(x) = -gamma - ln x - sum_{n>=1} (-x)^n/(n n!), 60-digit arithmetic."""
     with localcontext() as ctx:
         ctx.prec = _DEC_PREC
-        xd = _dec(x)
+        xd = as_decimal(x)
         # sum_{n>=1} (-x)^n/(n n!): the n=1 term is -x, so seed with -x.
         term = -xd
         total = -xd
@@ -254,7 +235,7 @@ def _si_series(x: float) -> float:
     """Si(x) = sum_{n>=0} (-1)^n x^{2n+1}/((2n+1)! (2n+1)), 60-digit arithmetic."""
     with localcontext() as ctx:
         ctx.prec = _DEC_PREC
-        xd = _dec(x)
+        xd = as_decimal(x)
         x2 = xd * xd
         term = xd              # a_0 = x
         total = term
@@ -276,7 +257,7 @@ def _ci_series(x: float) -> float:
     """Ci(x) = gamma + ln x + sum_{n>=1} (-1)^n x^{2n}/((2n)! 2n)."""
     with localcontext() as ctx:
         ctx.prec = _DEC_PREC
-        xd = _dec(x)
+        xd = as_decimal(x)
         x2 = xd * xd
         term = -x2 / Decimal(4)     # n = 1 term
         total = term
@@ -369,7 +350,7 @@ def _fresnel_c_series(x: float) -> float:
     """C(x) = sum_{n>=0} (-1)^n x^{4n+1}/((2n)! (4n+1))."""
     with localcontext() as ctx:
         ctx.prec = _DEC_PREC
-        xd = _dec(x)
+        xd = as_decimal(x)
         x4 = xd ** 4
         term = xd
         total = term
@@ -390,7 +371,7 @@ def _fresnel_s_series(x: float) -> float:
     """S(x) = sum_{n>=0} (-1)^n x^{4n+3}/((2n+1)! (4n+3))."""
     with localcontext() as ctx:
         ctx.prec = _DEC_PREC
-        xd = _dec(x)
+        xd = as_decimal(x)
         x4 = xd ** 4
         term = xd * xd * xd / 3      # n = 0
         total = term
@@ -461,7 +442,7 @@ def _fresnel_aux(x: float):
         # Terms already below the resolution of the running sum: stop here, well
         # before the factorial coefficients overflow (n ~ 150 at x = 20).
         if n > 4 and tf != 0.0 and tg != 0.0 \
-                and abs(tf) <= _EPS * abs(f) and abs(tg) <= _EPS * abs(g):
+                and abs(tf) <= EPS * abs(f) and abs(tg) <= EPS * abs(g):
             break
         f += tf
         g += tg

@@ -33,6 +33,8 @@ statistical.polylog(2.0, 1e6 + 1e6j)  # any z off the cut [1, inf)
 
 | Path | Contents |
 | --- | --- |
+| `special_math/_scaling.py` | float64 facts used everywhere: `EPS`, `EULER_GAMMA`, the `exp` overflow bound, compensated `exp(-x^2)` |
+| `special_math/_types.py` | input coercion: real scalar or 1D array → float64, exact `Decimal` |
 | `special_math/core/` | shared machinery: polynomials, continued fractions, AGM |
 | `special_math/families/` | gaussian, exponential, gamma, elliptic, bessel, statistical |
 | `special_math/validation/` | per-module suites checked against mpmath / scipy |

@@ -35,9 +35,9 @@ from fractions import Fraction
 
 import numpy as np
 
+from .._scaling import EPS
 from ..families.gamma import log_gamma
 
-_EPS = np.finfo(np.float64).eps
 _BERN = (1.0 / 6.0, -1.0 / 30.0, 1.0 / 42.0, -1.0 / 30.0, 5.0 / 66.0,
          -691.0 / 2730.0, 7.0 / 6.0)
 
@@ -267,7 +267,7 @@ def _eta_euler(s: float, terms: int = 60) -> float:
         n -= 1
         for i in range(n):
             row[i] -= row[i + 1]
-        if abs(row[0] * half) <= _EPS * abs(total):
+        if abs(row[0] * half) <= EPS * abs(total):
             break
     return total
 
@@ -374,7 +374,7 @@ def _fermi_non_degenerate(j: float, x: float) -> float:
     while True:
         term = (-1.0) ** (n + 1) * ex ** n / n ** (j + 1.0)
         total += term
-        if abs(term) <= _EPS * abs(total):
+        if abs(term) <= EPS * abs(total):
             break
         n += 1
         if n > 5000:
@@ -450,7 +450,7 @@ def bose_einstein(j: float, x: float) -> np.float64:
         while True:
             term = ex ** n / n ** (j + 1.0)
             total += term
-            if abs(term) <= _EPS * abs(total):
+            if abs(term) <= EPS * abs(total):
                 break
             n += 1
             if n > 5000:
@@ -496,7 +496,7 @@ def _polylog_series(s: float, z: float) -> float:
         else:
             comp += (term - t) + total
         total = t
-        if abs(term) <= _EPS * abs(total) * gap:
+        if abs(term) <= EPS * abs(total) * gap:
             break
         n += 1
         term_pow *= z
@@ -596,7 +596,7 @@ def _polylog_erdelyi(s: float, z: float) -> float:
         # rather than exactly 0, so a single small term is not evidence of
         # convergence: breaking on it truncates at k = 4 and costs ~2e-6 at z = 0.6.
         # Require a streak of small terms instead.
-        if k > 2 and abs(term) <= _EPS * abs(total):
+        if k > 2 and abs(term) <= EPS * abs(total):
             small_streak += 1
             if small_streak >= 4:
                 break
@@ -743,7 +743,7 @@ def _polylog_cplx(s: complex, z: complex) -> complex:
             term = zp / n ** s
             total += term
             # Geometric tail: the remaining mass is ~1/(1-|z|) times the last term.
-            if abs(term) <= _EPS * abs(total) * (1.0 - az):
+            if abs(term) <= EPS * abs(total) * (1.0 - az):
                 break
             n += 1
             zp *= z
@@ -800,7 +800,7 @@ def _polylog_erdelyi_cplx(s: complex, z: complex, L: complex,
             # Trivial zeta zeros interleave the series, so one small term is not
             # convergence: at s = 1, z = 1/2 the k = 3 term is ~1e-19 because
             # zeta(-2) = 0, and breaking there costs 1e-4 relative.
-            if k > 2 and abs(term) <= _EPS * abs(total):
+            if k > 2 and abs(term) <= EPS * abs(total):
                 small_streak += 1
                 if small_streak >= 4:
                     break

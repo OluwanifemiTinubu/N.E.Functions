@@ -30,6 +30,7 @@ import math
 
 import numpy as np
 
+from .._scaling import EPS, exp_neg_square
 from ..core.fractions import modified_lentz
 
 _SQRT_PI = np.float64(math.sqrt(math.pi))
@@ -47,8 +48,6 @@ _ERFC_EXP_UNDERFLOW = np.float64(math.sqrt(745.2))
 # Above this the optimally truncated asymptotic series beats the continued fraction:
 # its relative error is ~e^{-x^2}, already 5e-22 at x = 7.
 _ERFC_ASYM_MIN = np.float64(7.0)
-
-_EPS = np.finfo(np.float64).eps
 
 
 @functools.lru_cache(maxsize=4)
@@ -73,25 +72,6 @@ __all__ = [
 # erf / erfc / normal CDF
 # ---------------------------------------------------------------------------
 
-def _exp_neg_x2(x: np.float64) -> float:
-    """
-    Accurate exp(-x^2) for large |x|.
-
-    Squaring in float64 introduces a relative error of ~2 eps in x^2, i.e. an
-    absolute error of ~2 eps * x^2 in the exponent.  At x = 26 that is ~1.5e-13 and
-    `exp` amplifies it one-for-one into the relative error of the result, which alone
-    would blow the 10-50 eps budget.  Recovering the exact rounding error of the
-    square with fma and folding it back in restores full precision.
-    """
-    xf = float(x)
-    p = xf * xf
-    if hasattr(math, "fma"):
-        err = math.fma(xf, xf, -p)     # exact: p + err == x^2
-    else:                             # pragma: no cover - Python < 3.13
-        err = 0.0
-    return math.exp(-p) * (1.0 - err)
-
-
 def _erf_maclaurin(x: np.float64) -> np.float64:
     """
     erf(x) = (2/sqrt(pi)) sum_{n>=0} (-1)^n x^{2n+1} / (n! (2n+1))
@@ -106,7 +86,7 @@ def _erf_maclaurin(x: np.float64) -> np.float64:
     while True:
         term = -term * x2 * (2.0 * n - 1.0) / (n * (2.0 * n + 1.0))
         total += term
-        if abs(term) <= _EPS * abs(total):
+        if abs(term) <= EPS * abs(total):
             break
         n += 1
         if n > 200:
@@ -127,8 +107,8 @@ def _erfc_cf(x: np.float64) -> np.float64:
     def b(k, xv):
         return xv
 
-    denom = float(modified_lentz(a, b, np.float64(x), tol=float(_EPS)))
-    return np.float64(_exp_neg_x2(x) / _SQRT_PI / denom)
+    denom = float(modified_lentz(a, b, np.float64(x), tol=float(EPS)))
+    return np.float64(exp_neg_square(x) / _SQRT_PI / denom)
 
 
 def _erfc_asymptotic(x: np.float64) -> np.float64:
@@ -152,14 +132,14 @@ def _erfc_asymptotic(x: np.float64) -> np.float64:
         # The smallest term is reached at n ~ x^2, far beyond the cap for large x
         # (at x = 20 that is n ~ 200), so without this the loop always ran its 300
         # iterations even after the terms had stopped contributing.
-        if abs(nxt) <= _EPS * abs(total):
+        if abs(nxt) <= EPS * abs(total):
             break
         term = nxt
         n += 1
         if n > 300:
             break
     return np.float64(
-        _exp_neg_x2(x) * float(total) / (float(x) * float(_SQRT_PI))
+        exp_neg_square(x) * float(total) / (float(x) * float(_SQRT_PI))
     )
 
 
@@ -236,12 +216,12 @@ def _dawson_series(x: np.float64) -> np.float64:
     while True:
         term = term * x2 * (2.0 * n - 1.0) / (n * (2.0 * n + 1.0))
         total += term
-        if term <= _EPS * total:
+        if term <= EPS * total:
             break
         n += 1
         if n > 2000:
             break
-    return np.float64(_exp_neg_x2(x) * float(total))
+    return np.float64(exp_neg_square(x) * float(total))
 
 
 def _dawson_asymptotic(x: np.float64) -> np.float64:
@@ -265,7 +245,7 @@ def _dawson_asymptotic(x: np.float64) -> np.float64:
         # Turnaround sits at n ~ 2x^2 (n ~ 1250 at x = 25), well past the cap, so the
         # loop used to run all 500 iterations for nothing; stop once a term is below
         # float64 resolution instead.
-        if abs(nxt) <= _EPS * abs(total):
+        if abs(nxt) <= EPS * abs(total):
             break
         term = nxt
         n += 1
@@ -323,7 +303,7 @@ def _owens_t_series(h: np.float64, a: np.float64) -> np.float64:
         if m % 2 == 1:
             contrib = -contrib
         total += contrib
-        if abs(contrib) <= _EPS * max(abs(total), 1e-300):
+        if abs(contrib) <= EPS * max(abs(total), 1e-300):
             break
         m += 1
         term_u = term_u * u / m
