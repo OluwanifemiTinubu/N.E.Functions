@@ -653,15 +653,20 @@ def _hurwitz_zeta_cplx(s: complex, a: complex) -> complex:
     while a.real > 1.0:
         a -= 1.0
 
-    # Head-sum length, and the two halves of the rule pull in opposite directions.
-    # For Re s >= 1 the head terms decay and the truncation is what limits accuracy, so
-    # it needs N ~ 2|s|.  For Re s < 1 the head grows like N^{1-Re s} and then cancels
-    # against the tail integral, so fewer terms is better, not worse: measured on
-    # |z| = 1e3..1e7, at s = 6 the worst error is 9e-13 with N = 3 but 2e-10 with N = 6.
-    # Worst measured over the inversion grid: 1e-13 for |s| <= 4, 3e-12 at |s| = 6.
+    # Head-sum length, and the two regimes pull in opposite directions.
+    # For Re s >= 0 the head terms decay or hold still, so the only cost of a longer
+    # head is the truncation error it removes: N ~ 2|s|, at least 8.
+    # For Re s < 0 the head grows like N^{1-Re s} and then cancels against the tail
+    # integral, so fewer terms is better, not worse: measured on |z| = 1e3..1e7, at
+    # s = 6 the worst error is 9e-13 with N = 3 but 2e-10 with N = 6.
+    # Measured over the inversion grid against mpmath (|z| = 70 .. 2e7, complex order:
+    # |s| <= 2 holds 3e-15, and the worst case anywhere is 2e-11 at |s| = 4.6.  That
+    # floor is the optimal-truncation error of the 10 Bernoulli terms, ~e^{-2 pi |a+N|},
+    # which no choice of N removes: larger N shrinks it but adds N^{1-Re s} to the head
+    # sum, and the two minima cross within a factor of a few.
     as_ = abs(s)
-    if s.real >= 1.0:
-        n_terms = max(10, int(2.0 * as_))
+    if s.real >= 0.0:
+        n_terms = max(8, int(2.0 * as_))
     else:
         n_terms = 6 if as_ < 1.25 else 4 if as_ < 3.5 else 3
     total = sum(cmath.exp(-s * cmath.log(a + k)) for k in range(n_terms))
@@ -689,6 +694,11 @@ def _polylog_jonquiere(s: complex, z: complex) -> complex:
     DLMF 25.12.13, valid for every z outside [0, inf).  This is the continuation that
     covers |z| -> infinity: it reduces the argument to 1/z, which is inside the power
     series, at the price of one Hurwitz zeta evaluation.
+
+    Accuracy is ~1e-15 for |s| <= 2 and degrades to ~1e-11 by |s| ~ 5, because the
+    Gamma prefactor and the Hurwitz term are each much larger than their difference
+    once |s| grows; the Erdelyi branch has no such amplification and is preferred
+    wherever it converges (|ln z| < 5).
     """
     a = cmath.log(z) / (2.0j * math.pi)
     rest = cmath.exp(1j * math.pi * s) * _polylog_cplx(s, 1.0 / z)
