@@ -1,9 +1,12 @@
 name: CI
 
-# Two gates, both deterministic:
+# Three gates, all deterministic:
 #   run_validation.py  -- the per-module suites against mpmath/scipy references
 #   bench.py --check   -- the measured relative error of every benchmark case, capped
 #                         at 1e-12 (the worst measured value is ~4e-14)
+#   the packaging job  -- installs the distribution and imports every module of it from
+#                         outside the checkout, so a module the packaging metadata
+#                         forgets cannot pass by being found on the source tree
 #
 # Timings from bench.py are printed in the log for tracking but deliberately not
 # gated: wall-clock depends on the shared runner, so a threshold there would fail
@@ -39,3 +42,45 @@ jobs:
 
       - name: Accuracy gate (measured relative error <= 1e-12)
         run: python src/special_math/bench.py --check --quick
+
+  packaging:
+    # The suites above import what pip installed, but they still run from the repository
+    # root.  This job installs the distribution normally and imports every module of it
+    # from an unrelated directory, which is the only way to catch a subpackage that was
+    # never added to what the wheel ships.
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the distribution (not editable)
+        run: |
+          python -m pip install --upgrade pip
+          pip install ".[dev]"
+
+      - name: Import every module from outside the source tree
+        working-directory: ${{ runner.temp }}
+        run: |
+          python - <<'PY'
+          import importlib
+          import pathlib
+          import pkgutil
+
+          import special_math
+
+          root = pathlib.Path(special_math.__file__).resolve().parent
+          if "site-packages" not in str(root):
+              raise SystemExit(f"imported the checkout, not the install: {root}")
+
+          names = ["special_math"] + [
+              m.name for m in pkgutil.walk_packages(
+                  special_math.__path__, prefix="special_math.")
+          ]
+          for name in names:
+              importlib.import_module(name)
+          print(f"imported {len(names)} modules from {root}")
+          PY
