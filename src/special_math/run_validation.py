@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-Run every validation suite for special_math/ with the repo root on sys.path.
+Run every validation suite for special_math/ with src/ on sys.path.
 
-    python3 special_math/run_validation.py            # full sweep
-    python3 special_math/run_validation.py gaussian   # only suites whose name matches
+    python3 src/special_math/run_validation.py            # full sweep
+    python3 src/special_math/run_validation.py gaussian   # only suites whose name matches
 
 Each suite prints its own summary; this driver prints a final table and exits non-zero
 if any suite failed, so it can gate CI.

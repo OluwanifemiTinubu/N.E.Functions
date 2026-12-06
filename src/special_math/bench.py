@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-special_math/bench.py — runtime and accuracy per regime.
+src/special_math/bench.py — runtime and accuracy per regime.
 
 For every public function the library exposes, this measures
 
@@ -9,10 +9,10 @@ For every public function the library exposes, this measures
                 "compare in absolute terms" fallback when the true value is ~0.
 
 Usage
-    python3 special_math/bench.py                 # full table
-    python3 special_math/bench.py --quick         # fewer reps, fewer points
-    python3 special_math/bench.py --only bessel   # filter by module name
-    python3 special_math/bench.py --json out.json # also write machine-readable output
+    python3 src/special_math/bench.py                 # full table
+    python3 src/special_math/bench.py --quick         # fewer reps, fewer points
+    python3 src/special_math/bench.py --only bessel   # filter by module name
+    python3 src/special_math/bench.py --json out.json # also write machine-readable output
 
 Nothing here is a claim about speed on other machines: every number printed is a
 measurement taken on this one, and the accuracy column is the measured maximum, not

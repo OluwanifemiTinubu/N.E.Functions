@@ -18,5 +18,9 @@ dev = [
     "scipy",
 ]
 
+[tool.setuptools]
+package-dir = {"" = "src"}
+
 [tool.setuptools.packages.find]
+where = ["src"]
 include = ["special_math*"]

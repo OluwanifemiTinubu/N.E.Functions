@@ -31,22 +31,26 @@ statistical.polylog(2.0, 1e6 + 1e6j)  # any z off the cut [1, inf)
 
 ## Layout
 
+The package lives under `src/`, so the repository root holds only the monograph,
+tooling and packaging metadata and nothing can be imported by accident without being
+installed (or `src/` being on `sys.path`, which the two driver scripts arrange).
+
 | Path | Contents |
 | --- | --- |
-| `special_math/_scaling.py` | float64 facts used everywhere: `EPS`, `EULER_GAMMA`, the `exp` overflow bound, compensated `exp(-x^2)` |
-| `special_math/_types.py` | input coercion: real scalar or 1D array → float64, exact `Decimal` |
-| `special_math/core/` | shared machinery: polynomials, continued fractions, AGM |
-| `special_math/families/` | gaussian, exponential, gamma, elliptic, bessel, statistical |
-| `special_math/validation/` | per-module suites checked against mpmath / scipy |
-| `special_math/run_validation.py` | runs every suite |
-| `special_math/bench.py` | accuracy + timing benchmark, with an accuracy gate |
+| `src/special_math/_scaling.py` | float64 facts used everywhere: `EPS`, `EULER_GAMMA`, the `exp` overflow bound, compensated `exp(-x^2)` |
+| `src/special_math/_types.py` | input coercion: real scalar or 1D array → float64, exact `Decimal` |
+| `src/special_math/core/` | shared machinery: polynomials, continued fractions, AGM |
+| `src/special_math/families/` | gaussian, exponential, gamma, elliptic, bessel, statistical |
+| `src/special_math/validation/` | per-module suites checked against mpmath / scipy |
+| `src/special_math/run_validation.py` | runs every suite |
+| `src/special_math/bench.py` | accuracy + timing benchmark, with an accuracy gate |
 
 ## Validation
 
 ```bash
-python special_math/run_validation.py        # all suites
-python special_math/bench.py                 # timings and measured relative error
-python special_math/bench.py --check         # fail if any case exceeds 1e-12
+python src/special_math/run_validation.py        # all suites
+python src/special_math/bench.py                 # timings and measured relative error
+python src/special_math/bench.py --check         # fail if any case exceeds 1e-12
 ```
 
 Targets are relative error of ~10–50 machine epsilons on well-conditioned arguments;
