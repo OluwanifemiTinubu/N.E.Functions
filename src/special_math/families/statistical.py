@@ -52,14 +52,76 @@ _LN_SQRT_2PI = Decimal(
 _DEC_PREC = 50
 
 
+_PI_DEC = Decimal(
+    "3.14159265358979323846264338327950288419716939937510582097494459"
+)
+
+
 @functools.lru_cache(maxsize=1)
 def _ln_constants():
     """ln 2 and ln pi at 50 digits, computed once (each .ln() is tens of microseconds)."""
     with localcontext() as ctx:
         ctx.prec = _DEC_PREC
-        return Decimal(2).ln(), Decimal(
-            "3.14159265358979323846264338327950288419716939937510582097494459"
-        ).ln()
+        return Decimal(2).ln(), _PI_DEC.ln()
+
+
+# ---------------------------------------------------------------------------
+# Exact values as Bernoulli polynomials
+# ---------------------------------------------------------------------------
+
+# B_2, B_4, ..., B_40 as exact rationals.  The Stirling series only needs the first ten
+# (_BERN_DEC); the rest are here for the Bernoulli polynomial below, where every order
+# up to |s| + 1 can appear.
+_BERN_EXACT = ("1/6", "-1/30", "1/42", "-1/30", "5/66", "-691/2730", "7/6",
+               "-3617/510", "43867/798", "-174611/330", "854513/138",
+               "-236364091/2730", "8553103/6", "-23749461029/870",
+               "8615841276005/14322", "-7709321041217/510", "2577687858367/6",
+               "-26315271553053477373/1919190", "2929993913841559/6",
+               "-261082718496449122051/13530")
+
+
+def _bern_dec(j: int) -> Decimal:
+    """Bernoulli number B_j as an exact Decimal (0 for odd j > 1)."""
+    if j == 0:
+        return Decimal(1)
+    if j == 1:
+        return Decimal("-0.5")
+    if j % 2:
+        return Decimal(0)
+    num, den = Fraction(_BERN_EXACT[j // 2 - 1]).as_integer_ratio()
+    return Decimal(num) / Decimal(den)
+
+
+def _dec_cadd(a: tuple, b: tuple) -> tuple:
+    return a[0] + b[0], a[1] + b[1]
+
+
+def _dec_cmul(a: tuple, b: tuple) -> tuple:
+    return a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]
+
+
+def _hurwitz_zeta_neg_int(n: int, a: complex) -> complex:
+    """
+    zeta(-n, a) = -B_{n+1}(a) / (n+1), exact: at a non-positive integer order the
+    Hurwitz zeta IS a Bernoulli polynomial, so there is no series and no cancellation.
+
+    This is the case Euler-Maclaurin cannot reach.  At s = -39 the head sum and its tail
+    integral are each O(1e73) against an answer of O(1e17), and lengthening the head only
+    makes it worse; even at 60 digits the formula measures 2e6 relative error there,
+    while float64 with the old head measures 1e5.  The polynomial is assembled in
+    Decimal because its terms still cancel by ~3 digits at n ~ 40 (4.9e19 against
+    5.6e16) and the coefficients B_k grow, but there are no transcendentals in it, so
+    it costs tens of microseconds rather than milliseconds.
+    """
+    m = n + 1
+    with localcontext() as ctx:
+        ctx.prec = _DEC_PREC
+        a_dec = (Decimal(a.real), Decimal(a.imag))
+        acc = (Decimal(0), Decimal(0))
+        for j in range(m, -1, -1):                 # Horner in a
+            coef = Decimal(math.comb(m, j)) * _bern_dec(m - j)
+            acc = _dec_cadd(_dec_cmul(acc, a_dec), (coef, Decimal(0)))
+        return complex(float(-acc[0] / m), float(-acc[1] / m))
 
 # Monograph crossover band (audit checkpoints).
 CROSSOVER_LO = -1.0
@@ -667,12 +729,12 @@ def _hurwitz_zeta_cplx(s: complex, a: complex) -> complex:
     """
     Hurwitz zeta(s, a) for complex s != 1 by Euler-Maclaurin.
 
-    The tail is summed with the Bernoulli corrections B_2..B_24 over a short head sum
-    whose length is chosen by the rule below.  Over the arguments the inversion formula
-    produces this holds 1e-15..1e-13 up to |s| ~ 10 and 1e-9 at |s| ~ 12 with a complex
-    imaginary part; the loss there is cancellation between head and tail (see below),
-    not the Bernoulli count: 10 -> 12 terms is worth a factor 3 and 14 or 16 terms
-    nothing at all.
+    The tail is summed with 12 Bernoulli corrections (B_2..B_24) over a short head sum
+    whose length is chosen by the rule below.  At a non-positive integer order the sum
+    is not used at all: the value is an exact Bernoulli polynomial (_hurwitz_zeta_neg_int),
+    which is the only case that needed more than float64.  Elsewhere the loss is
+    cancellation between head and tail, and more Bernoulli terms do not help it
+    (10 -> 12 is a factor 3, 14 or 16 nothing at all).
 
     a is taken as the REPRESENTATIVE of its class modulo 1 that lies in (0, 1] -- not as
     the analytic continuation.  Jonquiere's argument is a = ln z/(2 pi i), so
@@ -691,50 +753,41 @@ def _hurwitz_zeta_cplx(s: complex, a: complex) -> complex:
     while a.real > 1.0:
         a -= 1.0
 
+    if s.real <= 0.0 and s.imag == 0.0 and s.real == math.floor(s.real):
+        return _hurwitz_zeta_neg_int(int(-s.real), a)
+
     # Head-sum length, and the two regimes pull in opposite directions.
     # For Re s >= 0 the head terms decay or hold still, so the only cost of a longer
     # head is the truncation error it removes: N ~ 2|s|, at least 8.
-    # For Re s < 0 the head grows like N^{1-Re s} and then cancels against the tail
-    # integral, so a longer head is worse, not better: measured on |z| = 1e3..1e7, at
-    # s = 6 the error is 9e-13 with N = 3 but 2e-10 with N = 6, and at s = -20 the head
-    # is unusable (N = 40 gives relative error 2.9).  The three-way split below is
-    # measured, and it is not monotone in |s| -- scanning N = 2..6 per order puts the
-    # optimum at 5 for |s| <= 3.6, at 2 around |s| = 5..9 and back at 4 by |s| = 19 --
-    # so it is kept as measured rather than "simplified" to one value.
+    # For non-integer Re s < 0 the head grows like N^{1-Re s} and then cancels against
+    # the tail integral, so a longer head is worse, not better: measured on
+    # |z| = 1e3..1e7, at s = 6 the error is 9e-13 with N = 3 but 2e-10 with N = 6.  The
+    # three-way split below is measured, and it is not monotone in |s| -- scanning
+    # N = 2..6 per order puts the optimum at 5 for |s| <= 3.6, at 2 around |s| = 5..9 and
+    # back at 4 by |s| = 19 -- so it is kept as measured rather than "simplified" to one
+    # value.  Integer orders never reach this choice: they return before it.
     as_ = abs(s)
     if s.real >= 0.0:
         n_terms = max(8, int(2.0 * as_))
     else:
         n_terms = 6 if as_ < 1.25 else 4 if as_ < 3.5 else 3
 
-    # The head sum and the tail integral are each O(N^{|Re s|}) here while their sum is
-    # O(1), so the cancellation throws away ~log10(N^{|Re s|}) digits and dominates the
-    # error.  Carrying the sum in np.clongdouble (80-bit extended on x86, eps 1.1e-19)
-    # buys them back: measured over 56 (s, a) pairs from the inversion, the worst error
-    # falls from 9.9e-9 in float64 to 3.2e-10.  Where clongdouble is just float64
-    # (Windows, ARM) the same code lands at 7.9e-9, so this one number is the only
-    # place in the library whose accuracy depends on the platform.
-    c = np.clongdouble
-    S = c(s)
-    A = c(a)
-    total = c(0.0)
-    for k in range(n_terms):
-        total = total + np.exp(-S * np.log(A + k))
-    x = A + n_terms
-    ln_x = np.log(x)
-    total = total + np.exp((1.0 - S) * ln_x) / (S - 1.0)
-    total = total + 0.5 * np.exp(-S * ln_x)
+    total = sum(cmath.exp(-s * cmath.log(a + k)) for k in range(n_terms))
+    x = a + n_terms
+    ln_x = cmath.log(x)
+    total += cmath.exp((1.0 - s) * ln_x) / (s - 1.0)
+    total += 0.5 * cmath.exp(-s * ln_x)
 
     # sum_k B_2k/(2k)! (s)_{2k-1} x^{-s-2k+1}
-    rising = S                       # (s)_{2k-1} at k = 1
+    rising = s                       # (s)_{2k-1} at k = 1
     fac = 2.0                        # (2k)!
-    x_pow = np.exp((-S - 1.0) * ln_x)
+    x_pow = cmath.exp((-s - 1.0) * ln_x)
     for k, b in enumerate(_BERN_HURWITZ, start=1):
-        total = total + b / fac * rising * x_pow
-        rising = rising * (S + 2.0 * k - 1.0) * (S + 2.0 * k)
+        total += b / fac * rising * x_pow
+        rising *= (s + 2.0 * k - 1.0) * (s + 2.0 * k)
         fac *= (2.0 * k + 1.0) * (2.0 * k + 2.0)
-        x_pow = x_pow / (x * x)
-    return complex(total)
+        x_pow /= x * x
+    return total
 
 
 def _polylog_jonquiere(s: complex, z: complex) -> complex:
@@ -745,10 +798,12 @@ def _polylog_jonquiere(s: complex, z: complex) -> complex:
     covers |z| -> infinity: it reduces the argument to 1/z, which is inside the power
     series, at the price of one Hurwitz zeta evaluation.
 
-    Accuracy is limited by the Hurwitz zeta it contains: measured 1e-15 for |s| <= 3,
-    3e-12 at |s| = 10, 5e-10 at |s| = 12 + 3i and 2e-9 at |s| = 20 (worst over
-    |z| = 70 .. 1e7).  The Gamma prefactor and the rest term are both ~1e-15; the
-    Erdelyi branch has no such loss and is preferred wherever it converges (|ln z| < 5).
+    Accuracy is limited by the Hurwitz zeta it contains.  For an integer order that is
+    now exact (the Bernoulli polynomial), so the whole inversion measures 1e-15 at
+    |s| = 40; for a non-integer order it is 3e-9 at |s| = 9.2, the float64 floor of the
+    Euler-Maclaurin sum there (worst over |z| = 70 .. 1e7).  The Gamma prefactor and the
+    rest term are both ~1e-15; the Erdelyi branch has no such loss and is preferred
+    wherever it converges (|ln z| < 5).
     """
     a = cmath.log(z) / (2.0j * math.pi)
     rest = cmath.exp(1j * math.pi * s) * _polylog_cplx(s, 1.0 / z)
@@ -807,9 +862,9 @@ def _polylog_cplx(s: complex, z: complex) -> complex:
     L = cmath.log(z)
     # The Erdelyi series converges for |ln z| < 2 pi -- its term ratio is |ln z|/2 pi --
     # and it has no cancellation, so it is the accurate route everywhere it converges:
-    # measured 1e-16 out to |ln z| = 5 (z ~ 150), and to ~5.5 for large order.  Past that
-    # the ratio approaches 1 and the zeta(s-k) factors overflow, so fall back to the
-    # inversion, which converges the other way and covers the rest of the plane.
+    # measured 1e-16 out to |ln z| = 5 (z ~ 150).  Past that the ratio approaches 1 and
+    # the terms stop converging, so fall back to the inversion, which converges the other
+    # way and covers the rest of the plane.
     if abs(L) < _POLYLOG_ERDELYI_LN:
         total = _polylog_erdelyi_cplx(s, z, L, _POLYLOG_ERDELYI_TERMS)
         if total is not None:
@@ -846,7 +901,13 @@ def _polylog_erdelyi_cplx(s: complex, z: complex, L: complex,
     for k in range(0, max_terms):
         if k != pole_k:
             try:
-                term = _zeta_cplx(s - k) * lpow * math.exp(-log_fac)
+                # The order matters: zeta(s-k) grows like (k/2 pi e)^k while 1/k!
+                # decays faster, so multiplying zeta by L^k first overflows at
+                # k ~ 178 -- the last term the series needs near the window edge,
+                # where it is already ~1e-15 and the old order bailed out with None
+                # instead of converging.  Applying the factorial first keeps every
+                # intermediate inside float64, and lets 1/k! underflow to zero there.
+                term = _zeta_cplx(s - k) * math.exp(-log_fac) * lpow
             except (OverflowError, ZeroDivisionError):
                 return None         # zeta(s-k) left float64: the sum cannot proceed
             if not (math.isfinite(term.real) and math.isfinite(term.imag)):

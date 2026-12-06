@@ -239,14 +239,16 @@ def run_all():
             # Hurwitz term are each much larger than their difference.
             _check_c(f"polylog({s},{z}) inverted", st.polylog(s, z),
                      complex(mp.polylog(s, mp.mpc(z))), results, tol=1e-12)
-        # The inversion's floor grows with |s|, because its Hurwitz zeta loses digits to
-        # cancellation between a head sum and a tail integral of size N^{|Re s|}.  These
-        # are the measured values after the extra digits and two more Bernoulli terms;
-        # tolerances sit about 3x above them to keep the check about regressions.
-        for s, z, tol in [(10.0, 100.0 - 200.0j, 1e-11), (10.0, 1e4 + 0.0j, 1e-12),
+        # Integer order makes the Hurwitz zeta an exact Bernoulli polynomial, so the
+        # inversion holds 1e-14 all the way to |s| = 40; these cases measured 1e2 and
+        # 1e5 while it went through Euler-Maclaurin.  Non-integer orders keep the
+        # cancellation floor of that sum (~1e-9 at |s| = 9.2).  Tolerances sit ~3x above
+        # the measured values to keep the check about regressions.
+        for s, z, tol in [(10.0, 100.0 - 200.0j, 1e-13), (10.0, 1e4 + 0.0j, 1e-13),
+                          (20.0, 100.0 - 200.0j, 1e-13), (30.0, 1e4 + 0.0j, 1e-13),
+                          (40.0, 1e4 + 0.0j, 1e-13),
                           (12.0 + 3.0j, 300.0 + 50.0j, 1e-9),
-                          (9.0 - 2.0j, 100.0 - 200.0j, 1e-9),
-                          (20.0, 100.0 - 200.0j, 1e-8)]:
+                          (9.0 - 2.0j, 100.0 - 200.0j, 1e-8)]:
             _check_c(f"polylog({s},{z}) inverted large |s|", st.polylog(s, z),
                      complex(mp.polylog(s, mp.mpc(z))), results, tol=tol)
     # The inversion and the Erdelyi series are independent algorithms; where they overlap
