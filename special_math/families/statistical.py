@@ -3,7 +3,7 @@ special_math/families/statistical.py
 Family 6: Quantum statistical integrals and polylogarithms.
 
 Functions:
-- polylog(s, z)              Li_s(z); real z <= 1, or complex s and/or z (|z| <~ 90)
+- polylog(s, z)              Li_s(z); real z <= 1, or complex s and/or z (any z off [1, inf))
 - fermi_dirac(j, x)          F_j(x) = 1/Gamma(j+1) int_0^inf t^j/(e^{t-x}+1) dt
 - bose_einstein(j, x)        G_j(x) = 1/Gamma(j+1) int_0^inf t^j/(e^{t-x}-1) dt, x < 0
 - debye(n, x)                D_n(x) = n/x^n int_0^x t^n/(e^t-1) dt
@@ -164,8 +164,11 @@ _LANCZOS_C = (
 # below 1e-16 even at |Im s| = 100.
 _BERN_C = tuple(float(Fraction(f)) for f in _BERN_DEC)
 
-# Measured convergence limit of the complex Erdelyi expansion (see _polylog_cplx).
-_POLYLOG_MAX_LN = 4.5
+# Term budget and edge of the complex Erdelyi expansion.  Its term ratio is |ln z|/(2pi),
+# so at |ln z| = 5 convergence needs ~160 terms at 1e-16; the cap leaves room, and past
+# the edge the sum is handed to the Jonquiere inversion (see _polylog_cplx).
+_POLYLOG_ERDELYI_LN = 5.0
+_POLYLOG_ERDELYI_TERMS = 400
 
 
 def _loggamma_cplx(w: complex) -> complex:
@@ -625,17 +628,91 @@ def _polylog_erdelyi(s: float, z: float) -> float:
     return total
 
 
+def _hurwitz_zeta_cplx(s: complex, a: complex) -> complex:
+    """
+    Hurwitz zeta(s, a) for complex s != 1 by Euler-Maclaurin.
+
+    The tail is summed with the 10 Bernoulli corrections B_2..B_20 over a short head sum
+    whose length is chosen by the rule below; that holds ~1e-16 to 1e-13 over the
+    arguments the inversion formula produces.
+
+    a is taken as the REPRESENTATIVE of its class modulo 1 that lies in (0, 1] -- not as
+    the analytic continuation.  Jonquiere's argument is a = ln z/(2 pi i), so
+    Re a = arg(z)/(2 pi) always lies in (-1/2, 1/2]; the cut of Li_s (arg z = 0) maps to
+    Re a = 0, and the representative has to claim those points for one side.  Taking
+    (0, 1] claims them from above, which is the lower side of the cut, the value mpmath
+    returns for real z > 1.
+
+    Do NOT "fix" this by using the continuation zeta(s,a) = zeta(s,a+1) + a^-s: that is
+    a different function, and it changes the inverted value by an O(1) factor
+    (measured: relative error 1.8 at z = 70) rather than by rounding.
+    """
+    s = complex(s)
+    while a.real <= 0.0:
+        a += 1.0
+    while a.real > 1.0:
+        a -= 1.0
+
+    # Head-sum length, and the two halves of the rule pull in opposite directions.
+    # For Re s >= 1 the head terms decay and the truncation is what limits accuracy, so
+    # it needs N ~ 2|s|.  For Re s < 1 the head grows like N^{1-Re s} and then cancels
+    # against the tail integral, so fewer terms is better, not worse: measured on
+    # |z| = 1e3..1e7, at s = 6 the worst error is 9e-13 with N = 3 but 2e-10 with N = 6.
+    # Worst measured over the inversion grid: 1e-13 for |s| <= 4, 3e-12 at |s| = 6.
+    as_ = abs(s)
+    if s.real >= 1.0:
+        n_terms = max(10, int(2.0 * as_))
+    else:
+        n_terms = 6 if as_ < 1.25 else 4 if as_ < 3.5 else 3
+    total = sum(cmath.exp(-s * cmath.log(a + k)) for k in range(n_terms))
+    x = a + n_terms
+    ln_x = cmath.log(x)
+    total += cmath.exp((1.0 - s) * ln_x) / (s - 1.0)
+    total += 0.5 * cmath.exp(-s * ln_x)
+
+    # sum_k B_2k/(2k)! (s)_{2k-1} x^{-s-2k+1}
+    rising = s                       # (s)_{2k-1} at k = 1
+    fac = 2.0                        # (2k)!
+    x_pow = cmath.exp((-s - 1.0) * ln_x)
+    for k, b in enumerate(_BERN_C, start=1):
+        total += b / fac * rising * x_pow
+        rising *= (s + 2.0 * k - 1.0) * (s + 2.0 * k)
+        fac *= (2.0 * k + 1.0) * (2.0 * k + 2.0)
+        x_pow /= x * x
+    return total
+
+
+def _polylog_jonquiere(s: complex, z: complex) -> complex:
+    """
+    Li_s(z) = (2 pi)^s e^(i pi s/2)/Gamma(s) zeta(1-s, ln z/(2 pi i)) - e^(i pi s) Li_s(1/z)
+
+    DLMF 25.12.13, valid for every z outside [0, inf).  This is the continuation that
+    covers |z| -> infinity: it reduces the argument to 1/z, which is inside the power
+    series, at the price of one Hurwitz zeta evaluation.
+    """
+    a = cmath.log(z) / (2.0j * math.pi)
+    rest = cmath.exp(1j * math.pi * s) * _polylog_cplx(s, 1.0 / z)
+    if s.imag == 0.0 and s.real == math.floor(s.real) and s.real <= 0.0:
+        # 1/Gamma(s) = 0 at the non-positive integers.  Returning before the Hurwitz
+        # call also avoids both _loggamma_cplx's sin(0) and zeta(1, .) at s = 0.
+        return -rest
+    lead = cmath.exp(s * math.log(2.0 * math.pi) + 0.5j * math.pi * s
+                     - _loggamma_cplx(s))
+    return lead * _hurwitz_zeta_cplx(1.0 - s, a) - rest
+
+
 def _polylog_cplx(s: complex, z: complex) -> complex:
     """
     Li_s(z) for complex s and z, principal branch (cut along [1, inf)).
 
-    |z| < 1/2                   power series, |z|^n geometric convergence
-    otherwise, |ln z| < 2 pi    Erdelyi expansion in powers of ln z
-    |ln z| >= 2 pi              ValueError: that expansion is the only continuation
-                                implemented, and it stops converging at |z| ~ 535
+    |z| < 1/2         power series, |z|^n geometric convergence
+    |ln z| < 5        Erdelyi expansion in powers of ln z
+    |ln z| >= 5       Jonquiere inversion, then the power series at 1/z
 
-    The two pieces are the same series the real path uses; only the branch bookkeeping
-    is simpler, since cmath.log keeps the imaginary part that log|z| throws away.
+    Together these cover the whole plane except the cut itself, without a domain bound
+    on |z| (before the inversion was added, |z| > ~90 raised ValueError).  The first two pieces
+    are the same series the real path uses; only the branch bookkeeping is simpler,
+    since cmath.log keeps the imaginary part that log|z| throws away.
     """
     s = complex(s)
     z = complex(z)
@@ -663,17 +740,24 @@ def _polylog_cplx(s: complex, z: complex) -> complex:
         return total
 
     L = cmath.log(z)
-    # The Erdelyi series converges for |ln z| < 2 pi, but only barely: its term ratio is
-    # |ln z|/2pi, so at |ln z| = 6.2 (z ~ 500) it needs ~1000 terms and zeta(s-k) has
-    # overflowed long before.  Measured against mpmath, 100 terms hold 1e-14 out to
-    # |ln z| = 4.5 (|z| ~ 90); beyond that the error degrades steadily.  Refuse instead
-    # of returning a sum that silently stopped converging.
-    if abs(L) >= _POLYLOG_MAX_LN:
-        raise ValueError(
-            "polylog: complex branch supports |ln z| < 4.5 (|z| <~ 90); "
-            f"got |z| = {abs(z):.6g}"
-        )
+    # The Erdelyi series converges for |ln z| < 2 pi -- its term ratio is |ln z|/2 pi --
+    # and it has no cancellation, so it is the accurate route everywhere it converges:
+    # measured 1e-16 out to |ln z| = 5 (z ~ 150), and to ~5.5 for large order.  Past that
+    # the ratio approaches 1 and the zeta(s-k) factors overflow, so fall back to the
+    # inversion, which converges the other way and covers the rest of the plane.
+    if abs(L) < _POLYLOG_ERDELYI_LN:
+        total = _polylog_erdelyi_cplx(s, z, L, _POLYLOG_ERDELYI_TERMS)
+        if total is not None:
+            return total
+    return _polylog_jonquiere(s, z)
 
+
+def _polylog_erdelyi_cplx(s: complex, z: complex, L: complex,
+                          max_terms: int) -> complex | None:
+    """
+    Li_s(z) = sum_k zeta(s-k) L^k/k! + Gamma(1-s)(-L)^(s-1), the Erdelyi expansion,
+    or None if it has not converged after max_terms terms.
+    """
     # An integer s >= 1 puts a pole of the Gamma factor on top of the k = s-1 term of
     # the sum; the finite combination is the DLMF 25.12.12 limit.
     n_int = None
@@ -694,15 +778,14 @@ def _polylog_cplx(s: complex, z: complex) -> complex:
     lpow = 1.0 + 0.0j           # L^k
     log_fac = 0.0               # ln k!
     small_streak = 0
-    converged = False
-    for k in range(0, 300):
+    for k in range(0, max_terms):
         if k != pole_k:
             try:
                 term = _zeta_cplx(s - k) * lpow * math.exp(-log_fac)
-            except OverflowError:
-                raise ValueError(
-                    f"polylog: complex expansion did not converge for s = {s}, z = {z}"
-                ) from None
+            except (OverflowError, ZeroDivisionError):
+                return None         # zeta(s-k) left float64: the sum cannot proceed
+            if not (math.isfinite(term.real) and math.isfinite(term.imag)):
+                return None         # same, for the intermediate products that overflow
             total += term
             # Trivial zeta zeros interleave the series, so one small term is not
             # convergence: at s = 1, z = 1/2 the k = 3 term is ~1e-19 because
@@ -710,14 +793,13 @@ def _polylog_cplx(s: complex, z: complex) -> complex:
             if k > 2 and abs(term) <= _EPS * abs(total):
                 small_streak += 1
                 if small_streak >= 4:
-                    converged = True
                     break
             else:
                 small_streak = 0
         lpow *= L
         log_fac += math.log(k + 1)
-    if not converged and z != 0.0:
-        raise ValueError(f"polylog: complex expansion did not converge for s = {s}, z = {z}")
+    else:
+        return None                 # max_terms exhausted without convergence
 
     if n_int is not None:
         # L^{n-1}/(n-1)! * (H_{n-1} - ln(-L)).
@@ -739,7 +821,8 @@ def polylog(s: float | complex, z: float | complex) -> np.float64 | np.complex12
       z = 1                     zeta(s) (s > 1)
       z <= -1                   Li_s(z) = -F_{s-1}(ln(-z)) (Fermi-Dirac crossing)
 
-    Any complex argument (np.complex128 result): _polylog_cplx; |z| <~ 535.
+    Any complex argument (np.complex128 result): _polylog_cplx, which covers every z
+    outside the cut [1, inf).
     """
     if np.iscomplexobj(s) or np.iscomplexobj(z):
         return np.complex128(_polylog_cplx(complex(s), complex(z)))
@@ -748,7 +831,12 @@ def polylog(s: float | complex, z: float | complex) -> np.float64 | np.complex12
     z = float(z)
 
     if z > 1.0:
-        raise ValueError("polylog requires real z <= 1 (complex branch not implemented)")
+        # Li_s(x) is genuinely complex for real x > 1, so this cannot stay a float64
+        # result; the caller has to opt into the complex branch by passing a complex z.
+        raise ValueError(
+            "polylog: real z > 1 lies on the branch cut; pass a complex z (e.g. z + 0j) "
+            "to get the principal complex value"
+        )
 
     if z == 1.0:
         return np.float64(float(zeta(s)))

@@ -179,7 +179,8 @@ def run_all():
                  abs_ok=1e-15)
     _check_c("zeta(0)=-1/2 complex", st.zeta(0.0 + 0.0j), -0.5, results, tol=1e-15)
 
-    # polylog with complex z (unit disk series and the Erdelyi continuation).
+    # polylog with complex z (unit disk series, the Erdelyi continuation and, for
+    # |ln z| >= 5, the Jonquiere inversion).
     # (2.5, -2+1j) needs |ln z| = 1.1 of series terms with zeta(s-k) peaking at ~10, so
     # the alternating sum trades two digits: 1.1e-14 = 51 eps, at the budget edge.
     for sz, tol in [((2.0, 0.5 + 0.5j), REL_TOL), ((1.0, 0.3 + 0.2j), REL_TOL),
@@ -212,12 +213,33 @@ def run_all():
         for s, z in [(2.0, 2.0), (2.0, 10.0), (1.0, 3.0), (3.0, 80.0)]:
             _check_c(f"polylog({s},{z}) on the cut", st.polylog(s, complex(z)),
                      complex(mp.polylog(s, mp.mpc(z))), results)
-    # Outside the measured convergence limit the call must refuse, not return garbage.
+    # Past the Erdelyi window (|ln z| = 5) the Jonquiere inversion takes over, so |z| is
+    # no longer bounded: these are exactly the cases that used to raise.
+    if HAS_MPMATH:
+        for s, z in [(2.0, 200.0 + 0.0j), (2.0, 1000.0 + 0.0j), (1.5, -300.0 + 0.0j),
+                     (0.5, 1e4 + 2e3j), (3.0, -1e5 + 1j), (2.5, 1e6 + 1e6j),
+                     (1.0, 5e4 - 3e4j), (4.0, -546.0 + 0.0j), (2.0, -1e6 + 1e6j)]:
+            # 1e-12, not 1e-13: the inversion trades a few digits when |s| grows
+            # (the s = 4 case here measures 1.1e-13) since the Gamma prefactor and the
+            # Hurwitz term are each much larger than their difference.
+            _check_c(f"polylog({s},{z}) inverted", st.polylog(s, z),
+                     complex(mp.polylog(s, mp.mpc(z))), results, tol=1e-12)
+    # The inversion and the Erdelyi series are independent algorithms; where they overlap
+    # they must agree, which catches a wrong branch or prefactor in either one.
+    for s in (0.5, 2.0, 3.0):
+        for z in (140.0 + 0.0j, 145.0 - 20.0j, -30.0 + 0.0j):
+            L = cmath.log(z)
+            assert abs(L) < st._POLYLOG_ERDELYI_LN
+            erdelyi = st._polylog_erdelyi_cplx(s, z, L, st._POLYLOG_ERDELYI_TERMS)
+            _check_c(f"inversion vs Erdelyi s={s},z={z}", st._polylog_jonquiere(s, z),
+                     erdelyi, results, tol=1e-12)
+    # Real z > 1 is rejected rather than silently truncated: the value is complex, so the
+    # caller has to ask for the complex branch.
     try:
-        st.polylog(2.0, 200.0 + 0.0j)
-        results.append(("polylog refuses |z| > 90", False, float("inf"), float("inf")))
+        st.polylog(2.0, 200.0)
+        results.append(("polylog rejects real z > 1", False, float("inf"), float("inf")))
     except ValueError:
-        results.append(("polylog refuses |z| > 90", True, 0.0, 0.0))
+        results.append(("polylog rejects real z > 1", True, 0.0, 0.0))
 
     # ---------------- report ----------------
     failed = [r for r in results if not r[1]]

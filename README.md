@@ -22,10 +22,11 @@ references.
 ```python
 from special_math.families import gaussian, statistical
 
-gaussian.erfc(20.0)          # 2.75e-176
-gaussian.owens_t(1.0, 2.0)   # 0.0784681869930842
-statistical.zeta(1 + 2j)     # (0.5981655697623817-0.3518547452178454j)
-statistical.polylog(2.0, 80) # real or complex, principal branch
+gaussian.erfc(20.0)             # 5.395865611607901e-176
+gaussian.owens_t(1.0, 2.0)      # 0.0784681869930842
+statistical.zeta(1 + 2j)        # (0.5981655697623817-0.3518547452178454j)
+statistical.polylog(2.0, 1 + 1j)  # (0.6168502750680849+1.4603621167531193j)
+statistical.polylog(2.0, 1e6 + 1e6j)  # any z off the cut [1, inf)
 ```
 
 ## Layout
