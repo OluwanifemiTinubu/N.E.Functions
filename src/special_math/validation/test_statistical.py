@@ -208,6 +208,21 @@ def run_all():
     for s, z in [(2.0, 0.5), (1.0, -0.5), (0.5, 0.8), (3.0, -2.0), (1.5, 0.999)]:
         _check_c(f"real/complex path agree s={s},z={z}", st.polylog(s, z + 0.0j),
                  complex(st.polylog(s, z)), results, tol=1e-13)
+    # Negative integer order is the rational form z A_n(z)/(1-z)^{n+1}: exact for every
+    # z, including z > 1 where every other order sits on the cut.  The power series it
+    # replaced cancels catastrophically -- at (-50, -0.9) the terms reach 1e133 against
+    # a value of 1e77, and the measured relative error was 6e57, i.e. no digits at all.
+    if HAS_MPMATH:
+        for n, z, tol in [(-2.0, 0.009, REL_TOL), (-2.0, -0.9, REL_TOL),
+                          (-2.0, 2.0, REL_TOL), (-5.0, 0.99, REL_TOL),
+                          (-10.0, -0.3, 10 * REL_TOL), (-20.0, -0.9, 1e-13),
+                          (-30.0, -0.9, 1e-10), (-50.0, -0.9, 1e-6)]:
+            _check(f"polylog({n},{z}) rational form", st.polylog(n, z),
+                   float(mp.polylog(n, mp.mpf(z))), results, tol=tol)
+        for n, z, tol in [(-2.0, 0.3 + 0.4j, REL_TOL), (-7.0, -0.9 + 0.1j, REL_TOL),
+                          (-20.0, -50.0 - 20.0j, 1e-14)]:
+            _check_c(f"polylog({n},{z}) rational form complex", st.polylog(n, z),
+                     complex(mp.polylog(n, mp.mpc(z))), results, tol=tol)
     # Real z > 1 sits on the cut; mpmath returns the value from below it.
     if HAS_MPMATH:
         for s, z in [(2.0, 2.0), (2.0, 10.0), (1.0, 3.0), (3.0, 80.0)]:
@@ -224,6 +239,16 @@ def run_all():
             # Hurwitz term are each much larger than their difference.
             _check_c(f"polylog({s},{z}) inverted", st.polylog(s, z),
                      complex(mp.polylog(s, mp.mpc(z))), results, tol=1e-12)
+        # The inversion's floor grows with |s|, because its Hurwitz zeta loses digits to
+        # cancellation between a head sum and a tail integral of size N^{|Re s|}.  These
+        # are the measured values after the extra digits and two more Bernoulli terms;
+        # tolerances sit about 3x above them to keep the check about regressions.
+        for s, z, tol in [(10.0, 100.0 - 200.0j, 1e-11), (10.0, 1e4 + 0.0j, 1e-12),
+                          (12.0 + 3.0j, 300.0 + 50.0j, 1e-9),
+                          (9.0 - 2.0j, 100.0 - 200.0j, 1e-9),
+                          (20.0, 100.0 - 200.0j, 1e-8)]:
+            _check_c(f"polylog({s},{z}) inverted large |s|", st.polylog(s, z),
+                     complex(mp.polylog(s, mp.mpc(z))), results, tol=tol)
     # The inversion and the Erdelyi series are independent algorithms; where they overlap
     # they must agree, which catches a wrong branch or prefactor in either one.
     for s in (0.5, 2.0, 3.0):
