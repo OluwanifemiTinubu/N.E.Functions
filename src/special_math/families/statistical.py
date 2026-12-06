@@ -36,6 +36,7 @@ from fractions import Fraction
 import numpy as np
 
 from .._scaling import EPS
+from ..core.quadrature import gauss_legendre
 from ..families.gamma import log_gamma
 
 _BERN = (1.0 / 6.0, -1.0 / 30.0, 1.0 / 42.0, -1.0 / 30.0, 5.0 / 66.0,
@@ -340,12 +341,6 @@ def zeta(s: float | complex) -> np.float64 | np.complex128:
 # Quadrature for the crossover band
 # ---------------------------------------------------------------------------
 
-@functools.lru_cache(maxsize=4)
-def _gl_nodes(npts: int):
-    x, w = np.polynomial.legendre.leggauss(npts)
-    return x, w
-
-
 def _quad_panels(f, a: float, b: float, npanel: int = 24, npts: int = 16) -> float:
     """
     Composite Gauss-Legendre quadrature of f on [a, b], all panels evaluated at once.
@@ -354,7 +349,7 @@ def _quad_panels(f, a: float, b: float, npanel: int = 24, npts: int = 16) -> flo
     crossover; evaluating the whole (panel x node) grid in one call is ~50 us and is
     bit-for-bit as accurate for the same node count.
     """
-    nodes, weights = _gl_nodes(npts)
+    nodes, weights = gauss_legendre(npts)
     h = (b - a) / npanel
     mids = a + (np.arange(npanel) + 0.5) * h
     xs = mids[:, None] + (0.5 * h) * nodes[None, :]

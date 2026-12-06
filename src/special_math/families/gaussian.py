@@ -25,13 +25,13 @@ test exercises x = 4.0 and its neighbours on both sides.
 """
 from __future__ import annotations
 
-import functools
 import math
 
 import numpy as np
 
 from .._scaling import EPS, exp_neg_square
 from ..core.fractions import modified_lentz
+from ..core.quadrature import gauss_legendre
 
 _SQRT_PI = np.float64(math.sqrt(math.pi))
 
@@ -48,13 +48,6 @@ _ERFC_EXP_UNDERFLOW = np.float64(math.sqrt(745.2))
 # Above this the optimally truncated asymptotic series beats the continued fraction:
 # its relative error is ~e^{-x^2}, already 5e-22 at x = 7.
 _ERFC_ASYM_MIN = np.float64(7.0)
-
-
-@functools.lru_cache(maxsize=4)
-def _gl_nodes(npts: int):
-    """Gauss-Legendre nodes/weights on [-1, 1] (cached; leggauss is the slow part)."""
-    x, w = np.polynomial.legendre.leggauss(npts)
-    return x, w
 
 __all__ = [
     "erf",
@@ -342,7 +335,7 @@ def _owens_t_quad_direct(h: float, a: float) -> np.float64:
     L = math.atan(aa)
     panels = max(1, min(400, int(math.ceil(hh * L / 2.0))))
 
-    nodes, weights = _gl_nodes(24)
+    nodes, weights = gauss_legendre(24)
     hstep = L / panels
     mids = (np.arange(panels) + 0.5) * hstep
     thetas = mids[:, None] + (0.5 * hstep) * nodes[None, :]

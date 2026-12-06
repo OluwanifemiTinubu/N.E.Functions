@@ -39,7 +39,7 @@ installed (or `src/` being on `sys.path`, which the two driver scripts arrange).
 | --- | --- |
 | `src/special_math/_scaling.py` | float64 facts used everywhere: `EPS`, `EULER_GAMMA`, the `exp` overflow bound, compensated `exp(-x^2)` |
 | `src/special_math/_types.py` | input coercion: real scalar or 1D array → float64, exact `Decimal` |
-| `src/special_math/core/` | shared machinery: polynomials, continued fractions, AGM |
+| `src/special_math/core/` | shared machinery: polynomials, continued fractions, AGM, quadrature nodes |
 | `src/special_math/families/` | gaussian, exponential, gamma, elliptic, bessel, statistical |
 | `src/special_math/validation/` | per-module suites checked against mpmath / scipy |
 | `src/special_math/run_validation.py` | runs every suite |
