@@ -56,6 +56,11 @@ def _rel(got, want):
     return abs(got - want) / max(abs(want), 1e-300)
 
 
+def _num(x):
+    """Coerce to float, keeping complex results complex so _rel can compare them."""
+    return x if isinstance(x, complex) else float(x)
+
+
 def cases(core, families):
     """Build the (label, call, args, ref, abs_floor) table for one module filter."""
     C = []
@@ -205,6 +210,13 @@ def build_table(mods):
         add("statistical", f"Li_{s}({z:g}) {lab}", st.polylog, [(s, z)],
             (lambda s=s, z=z: float(mp.re(mp.polylog(s, z)))) if HAS_MPMATH else None,
             1e-300)
+    # The non-integer large-|s| inversion runs on the Decimal Euler-Maclaurin head; these
+    # track its accuracy and (in the timing column) its cost, which is ~50x the float64
+    # path's.  Accurate to 1e-14, so both stay inside the 1e-12 gate.
+    for s, z in [(9.0 - 2.0j, 1e3 + 1.0j), (15.5, 1e4 + 0.0j), (20.5, 1e3 + 0.0j)]:
+        add("statistical", f"Li_{s:g}({z:g}) decimal head", st.polylog, [(s, z)],
+            (lambda s=s, z=z: complex(mp.polylog(mp.mpc(s), mp.mpc(z))))
+            if HAS_MPMATH else None, 1e-300)
     for s in [2.0, 0.5, -60.5]:
         add("statistical", f"zeta({s})", st.zeta, [(s,)],
             (lambda s=s: float(mp.zeta(s))) if HAS_MPMATH else None, 1e-300)
@@ -265,16 +277,16 @@ def main(argv=None):
         err = float("nan")
         note = ""
         try:
-            got = float(fn(*arglist))
+            got = _num(fn(*arglist))
         except Exception as exc:                       # pragma: no cover
             note = f"call failed: {type(exc).__name__}"
             got = float("nan")
         if ref is not None:
             try:
-                want = float(ref())
+                want = _num(ref())
             except Exception:                          # pragma: no cover
                 want = float("nan")
-            if math.isfinite(want) and got == got:
+            if math.isfinite(abs(want)) and got == got:
                 err = _rel(got, want)
                 if floor and abs(got - want) <= floor:
                     err = 0.0                          # true value ~ 0; compare absolute

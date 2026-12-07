@@ -367,13 +367,26 @@ _BERN_C = tuple(float(Fraction(f)) for f in _BERN_DEC)
 _BERN_HURWITZ = _BERN_C + (float(Fraction("854513/138")),
                            float(Fraction("-236364091/2730")))
 
-# Band of Re s < 0 where the Decimal head is used.  Measured over |z| = 70 .. 1e7 with
-# non-integer s: float64 with the short head holds 1e-16 below |s| = 4 and degrades to
-# 3e-10 by |s| = 8.5; the Decimal head is bit-exact against 60-digit mpmath up to |s| = 5,
-# 1e-14 at |s| = 16.5, and worse than float64 from 17.5 on (nothing helps there, so the
-# float64 answer is kept).
+# Band of Re s < 0 where the Decimal head is used, and how many terms it takes.  All
+# measured over |z| = 70 .. 1e7 with non-integer s: float64 with the short head holds
+# 1e-16 below |s| = 4 and degrades to 3e-10 by |s| = 8.5, where it is out of digits.
+# In Decimal the term count has to grow with |s| too, since the truncation falls like
+# n_terms^{-|Re s|}: 8 terms hold 1e-15 to |s| = 16.5, 12 terms hold 7e-15 at 17.5,
+# 24 terms hold 4e-13 at 20.5.  Past |s| = 22 nothing reaches 1e-8 (22.5 measures 5e-9
+# even at 40 terms, 24.5 measures 2e-6), so the band stops at 21 and the float64 answer,
+# no worse there, is kept.
 _HURWITZ_DEC_MIN = 5.0
-_HURWITZ_DEC_MAX = 16.5
+_HURWITZ_DEC_MAX = 21.0
+
+
+def _hurwitz_head_terms(as_: float) -> int:
+    """Head length for the Decimal sum, from the measured ladder above."""
+    if as_ <= 16.5:
+        return 8
+    if as_ <= 19.0:
+        return 12
+    return 24
+
 
 # Term budget and edge of the complex Erdelyi expansion.  Its term ratio is |ln z|/(2pi),
 # so at |ln z| = 5 convergence needs ~160 terms at 1e-16; the cap leaves room, and past
@@ -914,8 +927,8 @@ def _hurwitz_zeta_cplx(s: complex, a: complex) -> complex:
 
     if s.real < 0.0 and _HURWITZ_DEC_MIN < as_ <= _HURWITZ_DEC_MAX:
         # Longer head in Decimal, for the band where float64 spends its 16 digits on
-        # cancellation: 2e-9 -> 1e-15 at |s| = 9.2, at ~3 ms a call.
-        return _hurwitz_zeta_dec(s, a, 8)
+        # cancellation: 2e-9 -> 1e-15 at |s| = 9.2, at ~3 ms a call (more terms higher up).
+        return _hurwitz_zeta_dec(s, a, _hurwitz_head_terms(as_))
 
     total = sum(cmath.exp(-s * cmath.log(a + k)) for k in range(n_terms))
     x = a + n_terms

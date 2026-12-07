@@ -242,10 +242,11 @@ def run_all():
         # Integer order makes the Hurwitz zeta an exact Bernoulli polynomial, so the
         # inversion holds 1e-14 all the way to |s| = 40; these cases measured 1e2 and
         # 1e5 while it went through Euler-Maclaurin.  Non-integer orders above |s| = 5 go
-        # through the Decimal head instead, which measures 1e-14 to |s| = 16 (the two
-        # complex cases here were 4e-9 and 8e-12 before) and still floors at 3e-8 by
-        # |s| = 20, where no head length helps.  Tolerances sit ~3x above the measured
-        # values to keep the check about regressions.
+        # through the Decimal head instead, with the term count rising from 8 to 24 as
+        # |s| grows: 1e-14 to |s| = 16.5 and 2e-13 at 20.9 (the two complex cases here
+        # were 4e-9 and 8e-12 before this).  The band stops at |s| = 21 because above it
+        # no head length helps -- 22.5 measures 7e-8 and 23.5 measures 1e-6, which is the
+        # last two cases.  Tolerances sit ~3x above the measured values.
         for s, z, tol in [(10.0, 100.0 - 200.0j, 1e-13), (10.0, 1e4 + 0.0j, 1e-13),
                           (20.0, 100.0 - 200.0j, 1e-13), (30.0, 1e4 + 0.0j, 1e-13),
                           (40.0, 1e4 + 0.0j, 1e-13),
@@ -253,7 +254,11 @@ def run_all():
                           (9.0 - 2.0j, 100.0 - 200.0j, 1e-14),
                           (9.0 - 2.0j, 70.0 + 0.0j, 1e-14),
                           (15.5, 1e3 + 1.0j, 1e-13),
-                          (20.5, 1e3 + 0.0j, 1e-7)]:
+                          (17.5, 1e3 + 1.0j, 1e-12),
+                          (20.5, 1e3 + 0.0j, 1e-12),
+                          (20.9, 1e3 + 0.0j, 1e-12),
+                          (22.5, 1e3 + 0.0j, 5e-7),
+                          (23.5, 1e3 + 0.0j, 5e-6)]:
             _check_c(f"polylog({s},{z}) inverted large |s|", st.polylog(s, z),
                      complex(mp.polylog(s, mp.mpc(z))), results, tol=tol)
     # The inversion and the Erdelyi series are independent algorithms; where they overlap
