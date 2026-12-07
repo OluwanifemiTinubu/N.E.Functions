@@ -7,6 +7,7 @@ name: CI
 #   the packaging job  -- installs the distribution and imports every module of it from
 #                         outside the checkout, so a module the packaging metadata
 #                         forgets cannot pass by being found on the source tree
+# `make gates` runs the same three locally, the packaging one in a throwaway venv.
 #
 # Timings from bench.py are printed in the log for tracking but deliberately not
 # gated: wall-clock depends on the shared runner, so a threshold there would fail
@@ -64,23 +65,4 @@ jobs:
 
       - name: Import every module from outside the source tree
         working-directory: ${{ runner.temp }}
-        run: |
-          python - <<'PY'
-          import importlib
-          import pathlib
-          import pkgutil
-
-          import special_math
-
-          root = pathlib.Path(special_math.__file__).resolve().parent
-          if "site-packages" not in str(root):
-              raise SystemExit(f"imported the checkout, not the install: {root}")
-
-          names = ["special_math"] + [
-              m.name for m in pkgutil.walk_packages(
-                  special_math.__path__, prefix="special_math.")
-          ]
-          for name in names:
-              importlib.import_module(name)
-          print(f"imported {len(names)} modules from {root}")
-          PY
+        run: python "${{ github.workspace }}/tools/import_all.py"

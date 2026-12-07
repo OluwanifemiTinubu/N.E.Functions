@@ -96,8 +96,96 @@ def _dec_cadd(a: tuple, b: tuple) -> tuple:
     return a[0] + b[0], a[1] + b[1]
 
 
+def _dec_cscale(a: tuple, k: Decimal) -> tuple:
+    return a[0] * k, a[1] * k
+
+
 def _dec_cmul(a: tuple, b: tuple) -> tuple:
     return a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]
+
+
+def _dec_cdiv(a: tuple, b: tuple) -> tuple:
+    d = b[0] * b[0] + b[1] * b[1]
+    return (a[0] * b[0] + a[1] * b[1]) / d, (a[1] * b[0] - a[0] * b[1]) / d
+
+
+def _dec_atan(x: Decimal) -> Decimal:
+    """arctan, to the current context precision."""
+    if x < 0:
+        return -_dec_atan(-x)
+    if x > 1:
+        return _PI_DEC / 2 - _dec_atan(1 / x)
+    # atan(x) = 2 atan(x / (1 + sqrt(1 + x^2))); applied twice this pulls |x| below 0.2,
+    # where the series needs ~20 terms for 30 digits instead of thousands near x = 1.
+    for _ in range(2):
+        x = x / (1 + (1 + x * x).sqrt())
+    eps = Decimal(1).scaleb(-_DEC_PREC - 8)
+    xx = x * x
+    term = total = x
+    n = 1
+    while True:
+        term = -term * xx
+        n += 2
+        delta = term / n
+        if abs(delta) <= eps:
+            break
+        total += delta
+    return 4 * total
+
+
+def _dec_sincos(v: Decimal) -> tuple[Decimal, Decimal]:
+    """(sin v, cos v), to the current context precision."""
+    two_pi = 2 * _PI_DEC
+    v = v % two_pi
+    if v > _PI_DEC:
+        v -= two_pi
+    elif v < -_PI_DEC:
+        v += two_pi
+    eps = Decimal(1).scaleb(-_DEC_PREC - 8)
+    vv = v * v
+
+    sin_t = sin_v = v
+    n = 1
+    while True:
+        sin_t = -sin_t * vv / ((n + 1) * (n + 2))
+        n += 2
+        sin_v += sin_t
+        if abs(sin_t) <= eps:
+            break
+
+    cos_t = cos_v = Decimal(1)
+    n = 0
+    while True:
+        cos_t = -cos_t * vv / ((n + 1) * (n + 2))
+        n += 2
+        cos_v += cos_t
+        if abs(cos_t) <= eps:
+            break
+    return sin_v, cos_v
+
+
+def _dec_atan2(im: Decimal, re: Decimal) -> Decimal:
+    """arg(im + i re) on (-pi, pi]."""
+    if re > 0:
+        return _dec_atan(im / re)
+    if re < 0:
+        return _dec_atan(im / re) + (_PI_DEC if im >= 0 else -_PI_DEC)
+    if im > 0:
+        return _PI_DEC / 2
+    if im < 0:
+        return -_PI_DEC / 2
+    raise ZeroDivisionError("arg(0) is undefined")
+
+
+def _dec_power(base: tuple, er: Decimal, ei: Decimal) -> tuple:
+    """base ** (er + i ei) for a complex Decimal base, exp(e log base)."""
+    if base[0] == 0 and base[1] == 0:
+        raise ZeroDivisionError("0 to a power is undefined")
+    ln_r = (base[0] * base[0] + base[1] * base[1]).sqrt().ln()
+    arg = _dec_atan2(base[1], base[0])
+    mag = (er * ln_r - ei * arg).exp()
+    sin_p, cos_p = _dec_sincos(er * arg + ei * ln_r)
+    return mag * cos_p, mag * sin_p
 
 
 def _hurwitz_zeta_neg_int(n: int, a: complex) -> complex:
@@ -116,12 +204,56 @@ def _hurwitz_zeta_neg_int(n: int, a: complex) -> complex:
     m = n + 1
     with localcontext() as ctx:
         ctx.prec = _DEC_PREC
+
         a_dec = (Decimal(a.real), Decimal(a.imag))
         acc = (Decimal(0), Decimal(0))
         for j in range(m, -1, -1):                 # Horner in a
             coef = Decimal(math.comb(m, j)) * _bern_dec(m - j)
             acc = _dec_cadd(_dec_cmul(acc, a_dec), (coef, Decimal(0)))
         return complex(float(-acc[0] / m), float(-acc[1] / m))
+
+
+def _hurwitz_zeta_dec(s: complex, a: complex, n_terms: int) -> complex:
+    """
+    The Euler-Maclaurin sum of _hurwitz_zeta_cplx, in Decimal, with a longer head.
+
+    For Re s < 0 the truncation error of the sum falls like n_terms^{-|Re s|} while its
+    cancellation grows like n_terms^{|Re s|}.  float64 can only afford the short head
+    (three terms, measured 2e-9 at |s| = 9.2); with the cancellation digits added back
+    the head can be lengthened to eight and the same points hold 1e-15.  Recomputing the
+    identical (N, K) in higher precision alone does nothing -- measured -- so both
+    changes are needed at once, and both are needed for the Bernoulli coefficients too
+    (see the exact-B_2k note below).
+    """
+    digits = 25 + int(abs(s.real) * math.log10(n_terms)) + 1
+    with localcontext() as ctx:
+        ctx.prec = min(digits, 55)     # _PI_DEC carries 60
+        sr, si = Decimal(s.real), Decimal(s.imag)
+        ar, ai = Decimal(a.real), Decimal(a.imag)
+
+        total = (Decimal(0), Decimal(0))
+        for k in range(n_terms):
+            total = _dec_cadd(total, _dec_power((ar + k, ai), -sr, -si))
+
+        x = (ar + n_terms, ai)
+        total = _dec_cadd(total, _dec_cdiv(_dec_power(x, 1 - sr, -si), (sr - 1, si)))
+        total = _dec_cadd(total, _dec_cscale(_dec_power(x, -sr, -si), Decimal("0.5")))
+
+        # sum_k B_2k/(2k)! (s)_{2k-1} x^{-s-2k+1}
+        rising = (sr, si)                 # (s)_{2k-1} at k = 1
+        fac = Decimal(2)                  # (2k)!
+        x_sq = _dec_cmul(x, x)
+        x_pow = _dec_power(x, -sr - 1, -si)
+        for k in range(1, len(_BERN_HURWITZ) + 1):
+            # exact B_2k: the float table below is only 17 digits, and these terms are
+            # O(1e6) against an answer of O(1e-3) -- that pairing alone cost 2e-8 here.
+            coef = (_bern_dec(2 * k) / fac, Decimal(0))
+            total = _dec_cadd(total, _dec_cmul(_dec_cmul(coef, rising), x_pow))
+            rising = _dec_cmul(_dec_cmul(rising, (sr + 2 * k - 1, si)),
+                               (sr + 2 * k, si))
+            fac *= (2 * k + 1) * (2 * k + 2)
+            x_pow = _dec_cdiv(x_pow, x_sq)
+        return complex(float(total[0]), float(total[1]))
 
 # Monograph crossover band (audit checkpoints).
 CROSSOVER_LO = -1.0
@@ -234,6 +366,14 @@ _BERN_C = tuple(float(Fraction(f)) for f in _BERN_DEC)
 # the 50-digit Stirling series is unchanged.
 _BERN_HURWITZ = _BERN_C + (float(Fraction("854513/138")),
                            float(Fraction("-236364091/2730")))
+
+# Band of Re s < 0 where the Decimal head is used.  Measured over |z| = 70 .. 1e7 with
+# non-integer s: float64 with the short head holds 1e-16 below |s| = 4 and degrades to
+# 3e-10 by |s| = 8.5; the Decimal head is bit-exact against 60-digit mpmath up to |s| = 5,
+# 1e-14 at |s| = 16.5, and worse than float64 from 17.5 on (nothing helps there, so the
+# float64 answer is kept).
+_HURWITZ_DEC_MIN = 5.0
+_HURWITZ_DEC_MAX = 16.5
 
 # Term budget and edge of the complex Erdelyi expansion.  Its term ratio is |ln z|/(2pi),
 # so at |ln z| = 5 convergence needs ~160 terms at 1e-16; the cap leaves room, and past
@@ -771,6 +911,11 @@ def _hurwitz_zeta_cplx(s: complex, a: complex) -> complex:
         n_terms = max(8, int(2.0 * as_))
     else:
         n_terms = 6 if as_ < 1.25 else 4 if as_ < 3.5 else 3
+
+    if s.real < 0.0 and _HURWITZ_DEC_MIN < as_ <= _HURWITZ_DEC_MAX:
+        # Longer head in Decimal, for the band where float64 spends its 16 digits on
+        # cancellation: 2e-9 -> 1e-15 at |s| = 9.2, at ~3 ms a call.
+        return _hurwitz_zeta_dec(s, a, 8)
 
     total = sum(cmath.exp(-s * cmath.log(a + k)) for k in range(n_terms))
     x = a + n_terms

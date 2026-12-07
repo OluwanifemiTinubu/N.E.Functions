@@ -6,6 +6,7 @@ dist/
 .pytest_cache/
 .venv/
 venv/
+.gates/
 
 # LaTeX intermediate files from `make`
 *.aux

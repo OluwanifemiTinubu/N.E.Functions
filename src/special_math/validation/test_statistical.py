@@ -241,14 +241,19 @@ def run_all():
                      complex(mp.polylog(s, mp.mpc(z))), results, tol=1e-12)
         # Integer order makes the Hurwitz zeta an exact Bernoulli polynomial, so the
         # inversion holds 1e-14 all the way to |s| = 40; these cases measured 1e2 and
-        # 1e5 while it went through Euler-Maclaurin.  Non-integer orders keep the
-        # cancellation floor of that sum (~1e-9 at |s| = 9.2).  Tolerances sit ~3x above
-        # the measured values to keep the check about regressions.
+        # 1e5 while it went through Euler-Maclaurin.  Non-integer orders above |s| = 5 go
+        # through the Decimal head instead, which measures 1e-14 to |s| = 16 (the two
+        # complex cases here were 4e-9 and 8e-12 before) and still floors at 3e-8 by
+        # |s| = 20, where no head length helps.  Tolerances sit ~3x above the measured
+        # values to keep the check about regressions.
         for s, z, tol in [(10.0, 100.0 - 200.0j, 1e-13), (10.0, 1e4 + 0.0j, 1e-13),
                           (20.0, 100.0 - 200.0j, 1e-13), (30.0, 1e4 + 0.0j, 1e-13),
                           (40.0, 1e4 + 0.0j, 1e-13),
-                          (12.0 + 3.0j, 300.0 + 50.0j, 1e-9),
-                          (9.0 - 2.0j, 100.0 - 200.0j, 1e-8)]:
+                          (12.0 + 3.0j, 300.0 + 50.0j, 1e-13),
+                          (9.0 - 2.0j, 100.0 - 200.0j, 1e-14),
+                          (9.0 - 2.0j, 70.0 + 0.0j, 1e-14),
+                          (15.5, 1e3 + 1.0j, 1e-13),
+                          (20.5, 1e3 + 0.0j, 1e-7)]:
             _check_c(f"polylog({s},{z}) inverted large |s|", st.polylog(s, z),
                      complex(mp.polylog(s, mp.mpc(z))), results, tol=tol)
     # The inversion and the Erdelyi series are independent algorithms; where they overlap
