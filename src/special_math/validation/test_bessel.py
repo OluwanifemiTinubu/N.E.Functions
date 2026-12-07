@@ -97,13 +97,24 @@ def run_all():
         _check(f"J1 odd ({x})", b.bessel_j1(-x), -float(b.bessel_j1(x)), results,
                tol=1e-15)
 
-    # Series/asymptotic seam for J, Y at x = 25.  The step is 2e-9 and |J'| ~ 0.1, so
-    # genuine smooth variation is already ~2e-10 absolute here.
-    for f, nm in [(b.bessel_j0, "J0"), (b.bessel_j1, "J1"),
-                  (b.bessel_y0, "Y0"), (b.bessel_y1, "Y1")]:
+    # Series/asymptotic seam for J, Y at x = 25.  Each side is checked against mpmath
+    # -- below the crossover the value comes from the 80-digit series and above it from
+    # the Hankel asymptotics -- and the two sides are then compared in absolute terms
+    # only.  The 2e-9 step moves the value by ~2e-10 because |J'| ~ 0.1 there; counting
+    # that genuine variation as a relative error is what made this seam read as a
+    # 2.6e-9 accuracy floor when both branches are in fact good to 1e-15.
+    seam = [(b.bessel_j0, "J0", lambda x: mp.besselj(0, x)),
+            (b.bessel_j1, "J1", lambda x: mp.besselj(1, x)),
+            (b.bessel_y0, "Y0", lambda x: mp.bessely(0, x)),
+            (b.bessel_y1, "Y1", lambda x: mp.bessely(1, x))]
+    for f, nm, ref in seam:
         lo = float(f(25.0 - 1e-9))
         hi = float(f(25.0 + 1e-9))
-        _check(f"{nm} seam at 25", lo, hi, results, tol=1e-8)
+        if HAS_MPMATH:
+            for x, got in [(25.0 - 1e-9, lo), (25.0 + 1e-9, hi)]:
+                _check(f"{nm}({x:.9f}) at the seam", got, float(ref(x)), results,
+                       tol=REL_TOL)
+        _check(f"{nm} continuity at 25", lo - hi, 0.0, results, tol=0.0, abs_ok=1e-9)
 
     # ---------------- integer order ----------------
     for n in [2, 3, 5, 12, 30]:
@@ -116,12 +127,17 @@ def run_all():
                 _check(f"Y{n}({x})", b.bessel_yn(n, x), float(mp.bessely(n, x)),
                        results, abs_ok=4e-16)
 
-    # Recurrence J_{n-1} - J_{n+1} = 2 J_n'
+    # Recurrence J_{n-1} - J_{n+1} = 2 J_n', and below the Wronskian identity.  Both
+    # compare against a five-point numerical derivative, so the residual -- not a
+    # relative error -- is what they can measure: at x = 40 the difference formula's
+    # own roundoff is ~1e-10 relative, which used to be reported as this suite's
+    # accuracy floor although the values themselves are good to 1e-15.
     for n in [2, 5]:
         for x in [3.0, 12.0, 60.0]:
             got = float(b.bessel_jn(n - 1, x)) - float(b.bessel_jn(n + 1, x))
             want = 2.0 * _num_deriv(lambda t: float(b.bessel_jn(n, t)), x)
-            _check(f"J recurrence n={n} x={x}", got, want, results, tol=1e-6)
+            _check(f"J recurrence n={n} x={x}", got - want, 0.0, results, tol=0.0,
+                   abs_ok=1e-6 * abs(want))
 
     # Normalization identity used by Miller: J0 + 2 sum_{k>=1} J_{2k} = 1
     for x in [1.0, 5.0, 20.0]:
@@ -139,8 +155,9 @@ def run_all():
                                               (lambda t: b.bessel_yn(nu, t)))
             w = (float(jf(x)) * _num_deriv(lambda t: float(yf(t)), x)
                  - _num_deriv(lambda t: float(jf(t)), x) * float(yf(x)))
-            _check(f"W{{J{nu},Y{nu}}}({x})=2/(pi x)", w, 2.0 / (math.pi * x),
-                   results, tol=1e-6)
+            w_want = 2.0 / (math.pi * x)
+            _check(f"W{{J{nu},Y{nu}}}({x})=2/(pi x)", w - w_want, 0.0, results,
+                   tol=0.0, abs_ok=1e-6 * abs(w_want))
 
             # y'' + y'/x + (1 - nu^2/x^2) y = 0
             for f, nm in [(jf, f"J{nu}"), (yf, f"Y{nu}")]:
@@ -225,7 +242,8 @@ def run_all():
     for x in [-3.0, 0.0, 2.0, 7.0]:
         w = (float(b.airy_ai(x)) * _num_deriv(lambda t: float(b.airy_bi(t)), x)
              - _num_deriv(lambda t: float(b.airy_ai(t)), x) * float(b.airy_bi(x)))
-        _check(f"W{{Ai,Bi}}({x})=1/pi", w, 1.0 / math.pi, results, tol=1e-6)
+        _check(f"W{{Ai,Bi}}({x})=1/pi", w - 1.0 / math.pi, 0.0, results, tol=0.0,
+               abs_ok=1e-6 / math.pi)
 
     # ---------------- Struve ----------------
     for nu in [0.0, 1.0, 2.0, 0.5]:

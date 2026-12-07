@@ -62,7 +62,9 @@ def _check(name, got, want, results, tol=REL_TOL, abs_ok=None):
     relerr = _rel(got, want)
     abserr = abs(got - want)
     if abs_ok is not None and abserr <= abs_ok:
-        results.append((name, True, relerr, abserr))
+        # For residual-style checks (want == 0) the relative error is meaningless and
+        # would report as 1.0 in the summary column, so it is recorded as 0.
+        results.append((name, True, relerr if want != 0.0 else 0.0, abserr))
         return
     results.append((name, relerr <= tol, relerr, abserr))
 
@@ -117,16 +119,22 @@ def run_all():
             if HAS_MPMATH:
                 _check(f"F_{j}({x})", st.fermi_dirac(j, x), _mp_fermi(j, x), results)
 
-    # Crossing the regime edges must not introduce a jump.  F_j varies smoothly with
-    # slope O(1), so over the 2e-9 step used here a relative difference of ~1e-7 is
-    # genuine variation, not a seam.
-    for j in [0.5, 1.0, 2.0]:
-        lo = float(st.fermi_dirac(j, -1.0 - 1e-9))
-        hi = float(st.fermi_dirac(j, -1.0 + 1e-9))
-        _check(f"F_{j} continuity at -1", lo, hi, results, tol=1e-7)
-        lo = float(st.fermi_dirac(j, 5.0 - 1e-9))
-        hi = float(st.fermi_dirac(j, 5.0 + 1e-9))
-        _check(f"F_{j} continuity at 5", lo, hi, results, tol=1e-7)
+    # Crossing the regime edges must not introduce a jump.  The 2e-9 step moves F_j by
+    # ~7e-10 at x = -1 and by up to ~3e-8 at x = 5, so the comparison has to be
+    # absolute: as a relative error that genuine variation reads as ~2e-9 and used to
+    # sit near the top of this suite's summary.  Each side is also checked against
+    # mpmath, which is what actually tests the branches on either side of the edge.
+    if HAS_MPMATH:
+        for j in [0.5, 1.0, 2.0]:
+            for x in [-1.0 - 1e-9, -1.0 + 1e-9, 5.0 - 1e-9, 5.0 + 1e-9]:
+                _check(f"F_{j}({x:.9f}) at the regime edge", st.fermi_dirac(j, x),
+                       float(mp.re(-mp.polylog(j + 1, -mp.e ** x))), results, tol=REL_TOL)
+    for j, edge, bound in [(0.5, -1.0, 1e-9), (1.0, -1.0, 1e-9), (2.0, -1.0, 1e-9),
+                           (0.5, 5.0, 1e-7), (1.0, 5.0, 1e-7), (2.0, 5.0, 1e-7)]:
+        lo = float(st.fermi_dirac(j, edge - 1e-9))
+        hi = float(st.fermi_dirac(j, edge + 1e-9))
+        _check(f"F_{j} continuity at {edge:g}", lo - hi, 0.0, results, tol=0.0,
+               abs_ok=bound)
 
     # F_j(x) = -Li_{j+1}(-e^x)
     for j, x in [(1.0, -2.0), (2.0, -0.5), (0.5, -3.0)]:
@@ -213,14 +221,22 @@ def run_all():
     # replaced cancels catastrophically -- at (-50, -0.9) the terms reach 1e133 against
     # a value of 1e77, and the measured relative error was 6e57, i.e. no digits at all.
     if HAS_MPMATH:
+        # Above n = 18 the Horner runs in Decimal (see _polylog_neg_int_dec), which
+        # is exact against Fraction arithmetic: every one of these measures 0.0
+        # against the exact rational value, and so does mpmath at 50 digits.  Before
+        # the handoff the same pins held only 4e-14 at n = 20, 6e-12 at n = 30 and
+        # 1e-7 at n = 50 -- and float64 could not even build the row past n = 171.
         for n, z, tol in [(-2.0, 0.009, REL_TOL), (-2.0, -0.9, REL_TOL),
                           (-2.0, 2.0, REL_TOL), (-5.0, 0.99, REL_TOL),
-                          (-10.0, -0.3, 10 * REL_TOL), (-20.0, -0.9, 1e-13),
-                          (-30.0, -0.9, 1e-10), (-50.0, -0.9, 1e-6)]:
+                          (-10.0, -0.3, 10 * REL_TOL), (-20.0, -0.9, REL_TOL),
+                          (-30.0, -0.9, REL_TOL), (-50.0, -0.9, REL_TOL),
+                          (-120.0, -0.9, REL_TOL)]:
             _check(f"polylog({n},{z}) rational form", st.polylog(n, z),
                    float(mp.polylog(n, mp.mpf(z))), results, tol=tol)
         for n, z, tol in [(-2.0, 0.3 + 0.4j, REL_TOL), (-7.0, -0.9 + 0.1j, REL_TOL),
-                          (-20.0, -50.0 - 20.0j, 1e-14)]:
+                          (-20.0, -50.0 - 20.0j, REL_TOL),
+                          (-50.0, -0.9 + 0.1j, REL_TOL),
+                          (-120.0, -0.9 + 0.3j, REL_TOL)]:
             _check_c(f"polylog({n},{z}) rational form complex", st.polylog(n, z),
                      complex(mp.polylog(n, mp.mpc(z))), results, tol=tol)
     # Real z > 1 sits on the cut; mpmath returns the value from below it.

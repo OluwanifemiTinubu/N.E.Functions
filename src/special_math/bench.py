@@ -210,6 +210,11 @@ def build_table(mods):
         add("statistical", f"Li_{s}({z:g}) {lab}", st.polylog, [(s, z)],
             (lambda s=s, z=z: float(mp.re(mp.polylog(s, z)))) if HAS_MPMATH else None,
             1e-300)
+    # Negative integer order: the exact rational form, whose Horner runs in Decimal for
+    # n > 18.  This is the pair that pins the accuracy and the cost of that handoff.
+    for n, z in [(-50.0, -0.9), (-120.0, -0.9)]:
+        add("statistical", f"Li_{n:g}({z:g}) rational form", st.polylog, [(n, z)],
+            (lambda n=n, z=z: float(mp.polylog(n, mp.mpf(z)))) if HAS_MPMATH else None)
     # The non-integer large-|s| inversion runs on the Decimal Euler-Maclaurin head; these
     # track its accuracy and (in the timing column) its cost, which is ~50x the float64
     # path's.  Accurate to 1e-14, so both stay inside the 1e-12 gate.

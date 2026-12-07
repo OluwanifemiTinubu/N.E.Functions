@@ -109,6 +109,17 @@ def _dec_cdiv(a: tuple, b: tuple) -> tuple:
     return (a[0] * b[0] + a[1] * b[1]) / d, (a[1] * b[0] - a[0] * b[1]) / d
 
 
+def _dec_pow_int(base: tuple, k: int) -> tuple:
+    """base ** k for a complex Decimal pair, by squaring."""
+    result = (Decimal(1), Decimal(0))
+    while k:
+        if k & 1:
+            result = _dec_cmul(result, base)
+        base = _dec_cmul(base, base)
+        k >>= 1
+    return result
+
+
 def _dec_atan(x: Decimal) -> Decimal:
     """arctan, to the current context precision."""
     if x < 0:
@@ -701,6 +712,10 @@ def bose_einstein(j: float, x: float) -> np.float64:
 # Polylogarithm
 # ---------------------------------------------------------------------------
 
+# Order above which the Eulerian Horner moves to Decimal; see _polylog_neg_int_dec.
+_EULER_DEC_MIN = 18
+
+
 @functools.lru_cache(maxsize=64)
 def _eulerian_row(n: int) -> tuple[int, ...]:
     """
@@ -725,12 +740,50 @@ def _polylog_neg_int(n: int, z: float | complex):
     decay: at z = -0.9, n = 50 the terms reach ~1e133 while the value is ~1e77, and
     the measured relative error of the series was 6e57 -- no digits survive.  The
     rational form also removes the 1/(1-z) stall approaching the z = 1 pole, because
-    the numerator does not vanish there.
+    the numerator does not vanish there.  Past n = 18 the Horner itself runs out of
+    float64 digits and is handed to _polylog_neg_int_dec.
     """
+    row = _eulerian_row(n)
+    if n > _EULER_DEC_MIN:
+        return _polylog_neg_int_dec(n, row, z)
     acc = 0.0
-    for coef in reversed(_eulerian_row(n)):
+    for coef in reversed(row):
         acc = acc * z + coef          # Horner; complex once z is complex
     return z * acc / (1.0 - z) ** (n + 1)
+
+
+def _polylog_neg_int_dec(n: int, row: tuple, z: float | complex):
+    """
+    The same rational form, with the Horner sum in Decimal.
+
+    The rational form is exact in principle but the numerator's intermediate values
+    grow far past the answer (at n = 200 the Horner sum reaches ~1e380 against a value
+    of ~1e274), and float64 loses the cancelled digits: measured over z in
+    [-0.99, 0.99], the worst relative error is 5e-15 at n = 15, 1.2e-13 at n = 20 and
+    1e-7 at n = 50.  Float64 also cannot hold the row itself past n = 171 -- the
+    Eulerian numbers leave the exponent range and the conversion raises OverflowError.
+    The working precision has to grow with n as well: 25 digits hold n = 50, 40 hold
+    n = 120 and 55 hold n = 200 (measured against exact Fraction arithmetic), so the
+    20 + n/3 below clears all three.
+    """
+    if isinstance(z, complex):
+        zr, zi = z.real, z.imag
+    else:
+        zr, zi = float(z), 0.0
+    with localcontext() as ctx:
+        ctx.prec = 20 + n // 3
+        # from_float, not Decimal(z): the repr round-trip would move z off the float
+        # the caller passed, and at (1 - z) ~ 1e-9 that shift amplifies by n/(1-z).
+        zd = (Decimal.from_float(zr), Decimal.from_float(zi))
+        acc = (Decimal(0), Decimal(0))
+        for coef in reversed(row):
+            acc = _dec_cadd(_dec_cmul(acc, zd), (Decimal(coef), Decimal(0)))
+        one_minus = (Decimal(1) - zd[0], -zd[1])
+        q = _dec_cdiv(_dec_cmul(zd, acc), _dec_pow_int(one_minus, n + 1))
+        # Past n ~ 200 the value exceeds 1e308 and float() gives inf, which is how the
+        # rest of the library reports overflow (gamma(1000), ei(800), i0(800)).
+        out = complex(float(q[0]), float(q[1]))
+    return out if isinstance(z, complex) else out.real
 
 
 def _polylog_series(s: float, z: float) -> float:
