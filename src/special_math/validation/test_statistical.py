@@ -260,21 +260,35 @@ def run_all():
         # 1e5 while it went through Euler-Maclaurin.  Non-integer orders above |s| = 5 go
         # through the Decimal head instead, with the term count rising from 8 to 24 as
         # |s| grows: 1e-14 to |s| = 16.5 and 2e-13 at 20.9 (the two complex cases here
-        # were 4e-9 and 8e-12 before this).  The band stops at |s| = 21 because above it
-        # no head length helps -- 22.5 measures 7e-8 and 23.5 measures 1e-6, which is the
-        # last two cases.  Tolerances sit ~3x above the measured values.
+        # were 4e-9 and 8e-12 before this).  The band used to stop at |s| = 21 because
+        # no head length helped -- 22.5 measured 7e-8 and 23.5 1e-6 -- but the ceiling
+        # was the 12-term Bernoulli tail, not the head: with 20 terms the same two
+        # orders measure 1e-14 and 4e-15, and the band now runs to |s| = 34.
+        # Tolerances sit ~3x above the measured values.
         for s, z, tol in [(10.0, 100.0 - 200.0j, 1e-13), (10.0, 1e4 + 0.0j, 1e-13),
                           (20.0, 100.0 - 200.0j, 1e-13), (30.0, 1e4 + 0.0j, 1e-13),
                           (40.0, 1e4 + 0.0j, 1e-13),
                           (12.0 + 3.0j, 300.0 + 50.0j, 1e-13),
+                          # Integer order 200 puts the Erdelyi pole term at k = 199:
+                          # (n-1)! leaves float64 at n = 172, and forming it first
+                          # made every order above that raise OverflowError.
+                          (200.0, 0.4 + 0.9j, 1e-13),
                           (9.0 - 2.0j, 100.0 - 200.0j, 1e-14),
                           (9.0 - 2.0j, 70.0 + 0.0j, 1e-14),
                           (15.5, 1e3 + 1.0j, 1e-13),
                           (17.5, 1e3 + 1.0j, 1e-12),
-                          (20.5, 1e3 + 0.0j, 1e-12),
-                          (20.9, 1e3 + 0.0j, 1e-12),
-                          (22.5, 1e3 + 0.0j, 5e-7),
-                          (23.5, 1e3 + 0.0j, 5e-6)]:
+                          (20.5, 1e3 + 0.0j, 1e-13),
+                          (20.9, 1e3 + 0.0j, 1e-13),
+                          # The 20-term Bernoulli tail (not more head or more digits)
+                          # is what carries these: at 22.5 it measures 1e-14 and at
+                          # 23.5, 4e-15 -- they were 5e-9 and 3e-7 with the 12-term
+                          # tail, which is why the band used to stop at |s| = 21.
+                          (22.5, 1e3 + 0.0j, 1e-13),
+                          (23.5, 1e3 + 0.0j, 1e-13),
+                          (26.5, 1e3 + 0.0j, 1e-13),
+                          (30.5, 1e3 + 0.0j, 1e-13),
+                          (33.5, 1e4 + 1.0j, 1e-12),
+                          (34.0, 1e4 + 1.0j, 1e-12)]:
             _check_c(f"polylog({s},{z}) inverted large |s|", st.polylog(s, z),
                      complex(mp.polylog(s, mp.mpc(z))), results, tol=tol)
     # The inversion and the Erdelyi series are independent algorithms; where they overlap

@@ -218,7 +218,8 @@ def build_table(mods):
     # The non-integer large-|s| inversion runs on the Decimal Euler-Maclaurin head; these
     # track its accuracy and (in the timing column) its cost, which is ~50x the float64
     # path's.  Accurate to 1e-14, so both stay inside the 1e-12 gate.
-    for s, z in [(9.0 - 2.0j, 1e3 + 1.0j), (15.5, 1e4 + 0.0j), (20.5, 1e3 + 0.0j)]:
+    for s, z in [(9.0 - 2.0j, 1e3 + 1.0j), (15.5, 1e4 + 0.0j), (20.5, 1e3 + 0.0j),
+                 (23.5, 1e3 + 0.0j), (32.5, 1e4 + 0.0j)]:
         add("statistical", f"Li_{s:g}({z:g}) decimal head", st.polylog, [(s, z)],
             (lambda s=s, z=z: complex(mp.polylog(mp.mpc(s), mp.mpc(z))))
             if HAS_MPMATH else None, 1e-300)

@@ -265,7 +265,7 @@ def _hurwitz_zeta_dec(s: complex, a: complex, n_terms: int) -> complex:
         fac = Decimal(2)                  # (2k)!
         x_sq = _dec_cmul(x, x)
         x_pow = _dec_power(x, -sr - 1, -si)
-        for k in range(1, len(_BERN_HURWITZ) + 1):
+        for k in range(1, _HURWITZ_TAIL_TERMS + 1):
             # exact B_2k: the float table below is only 17 digits, and these terms are
             # O(1e6) against an answer of O(1e-3) -- that pairing alone cost 2e-8 here.
             coef = (_bern_dec(2 * k) / fac, Decimal(0))
@@ -388,16 +388,27 @@ _BERN_C = tuple(float(Fraction(f)) for f in _BERN_DEC)
 _BERN_HURWITZ = _BERN_C + (float(Fraction("854513/138")),
                            float(Fraction("-236364091/2730")))
 
+# Bernoulli terms the Decimal head sums.  Twelve (B_2..B_24) is where float64 stops
+# benefiting, but the Decimal path is limited by this count rather than by the head:
+# at |s| = 22.5 a 12-term tail truncates at 3e-10, a 16-term one at 3e-25 and a
+# 20-term one at 5e-37 (measured at 90 digits).  _BERN_EXACT already carries B_2..B_40,
+# so the extra terms cost only their own Decimal arithmetic.
+_HURWITZ_TAIL_TERMS = 20
+
 # Band of Re s < 0 where the Decimal head is used, and how many terms it takes.  All
 # measured over |z| = 70 .. 1e7 with non-integer s: float64 with the short head holds
 # 1e-16 below |s| = 4 and degrades to 3e-10 by |s| = 8.5, where it is out of digits.
-# In Decimal the term count has to grow with |s| too, since the truncation falls like
-# n_terms^{-|Re s|}: 8 terms hold 1e-15 to |s| = 16.5, 12 terms hold 7e-15 at 17.5,
-# 24 terms hold 4e-13 at 20.5.  Past |s| = 22 nothing reaches 1e-8 (22.5 measures 5e-9
-# even at 40 terms, 24.5 measures 2e-6), so the band stops at 21 and the float64 answer,
-# no worse there, is kept.
+# In Decimal the head count has to grow with |s| as well, since the cancellation grows
+# like n_terms^{|Re s|}: 8 terms hold 1e-15 to |s| = 16.5, 12 terms hold 7e-15 at
+# 17.5, 24 terms hold 4e-13 at 20.5.
+#
+# With the 20-term tail the ceiling is the working precision (55 digits), not the head:
+# over |z| = 70 .. 1e7 including complex z, the worst measured error is 5e-15 at
+# |s| = 34.5, 3e-14 at 35.5, 2e-13 at 36.5 and 8e-12 at 37.5.  Lengthening the head
+# past 24 makes this worse (at 40 terms it is 1e-11 already at |s| = 34.5), because the
+# extra cancellation eats the digits the tail would have bought.
 _HURWITZ_DEC_MIN = 5.0
-_HURWITZ_DEC_MAX = 21.0
+_HURWITZ_DEC_MAX = 34.0
 
 
 def _hurwitz_head_terms(as_: float) -> int:
@@ -949,8 +960,9 @@ def _hurwitz_zeta_cplx(s: complex, a: complex) -> complex:
     whose length is chosen by the rule below.  At a non-positive integer order the sum
     is not used at all: the value is an exact Bernoulli polynomial (_hurwitz_zeta_neg_int),
     which is the only case that needed more than float64.  Elsewhere the loss is
-    cancellation between head and tail, and more Bernoulli terms do not help it
-    (10 -> 12 is a factor 3, 14 or 16 nothing at all).
+    cancellation between head and tail, and here more Bernoulli terms do not help it
+    (10 -> 12 is a factor 3, 14 or 16 nothing at all); the Decimal path below is the
+    other regime, where the tail is what limits the accuracy and 20 terms are used.
 
     a is taken as the REPRESENTATIVE of its class modulo 1 that lies in (0, 1] -- not as
     the analytic continuation.  Jonquiere's argument is a = ln z/(2 pi i), so
@@ -1149,10 +1161,15 @@ def _polylog_erdelyi_cplx(s: complex, z: complex, L: complex,
         return None                 # max_terms exhausted without convergence
 
     if n_int is not None:
-        # L^{n-1}/(n-1)! * (H_{n-1} - ln(-L)).
-        total += (L ** pole_k) / math.factorial(pole_k) * (
-            _harmonic(pole_k) - ln_negL
-        )
+        # L^{n-1}/(n-1)! * (H_{n-1} - ln(-L)).  The ratio is accumulated as a product:
+        # (n-1)! leaves float64 at n = 172, and forming it first made every integer
+        # order above that raise OverflowError instead of returning a value.
+        ratio = 1.0 + 0.0j
+        for i in range(1, pole_k + 1):
+            ratio *= L / i
+        if not (math.isfinite(ratio.real) and math.isfinite(ratio.imag)):
+            return None             # the pole term overflowed: let the inversion try
+        total += ratio * (_harmonic(pole_k) - ln_negL)
     else:
         total += cmath.exp(_loggamma_cplx(1.0 - s) + (s - 1.0) * ln_negL)
     return total
