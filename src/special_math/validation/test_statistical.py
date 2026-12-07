@@ -262,8 +262,14 @@ def run_all():
         # |s| grows: 1e-14 to |s| = 16.5 and 2e-13 at 20.9 (the two complex cases here
         # were 4e-9 and 8e-12 before this).  The band used to stop at |s| = 21 because
         # no head length helped -- 22.5 measured 7e-8 and 23.5 1e-6 -- but the ceiling
-        # was the 12-term Bernoulli tail, not the head: with 20 terms the same two
-        # orders measure 1e-14 and 4e-15, and the band now runs to |s| = 34.
+        # was the Bernoulli tail, not the head: with 20 terms the same two orders
+        # measure 1e-14 and 4e-15.
+        # The remaining ceiling was that tail again.  A fixed 20 corrections hold the
+        # band to |s| = 34 and break at 40.5 (5e-2 at 81 working digits, and the same
+        # at 120, so it was never precision); the count now follows |s|/2 + 4, and the
+        # band measures 1.5e-14 out to |s| = 40 over 210 points with |ln z| = 5.1 .. 6.5
+        # and every argument.  Above |s| = 40 the inversion is still the float64 head at
+        # 1e5 relative error -- out of range, not pinned here.
         # Tolerances sit ~3x above the measured values.
         for s, z, tol in [(10.0, 100.0 - 200.0j, 1e-13), (10.0, 1e4 + 0.0j, 1e-13),
                           (20.0, 100.0 - 200.0j, 1e-13), (30.0, 1e4 + 0.0j, 1e-13),
@@ -288,7 +294,22 @@ def run_all():
                           (26.5, 1e3 + 0.0j, 1e-13),
                           (30.5, 1e3 + 0.0j, 1e-13),
                           (33.5, 1e4 + 1.0j, 1e-12),
-                          (34.0, 1e4 + 1.0j, 1e-12)]:
+                          (34.0, 1e4 + 1.0j, 1e-12),
+                          # The band above the old |s| = 34 ceiling.  These were 8e4 and
+                          # 1e5 relative error through the float64 head, which is what
+                          # a fixed 20-correction tail left of them (measured 5.5e-15,
+                          # 4.8e-15 and 4.6e-15 now).
+                          (37.91, -66.1374452531145 - 35.9798212118095j, 1e-13),
+                          (39.996, -89.8482063306958 - 13.1967100156703j, 1e-13),
+                          (34.5, 164.0219072999017 + 0.0j, 1e-13),
+                          # |ln z| just past the Erdelyi window, where the inversion's
+                          # float64 sum cancels by ~1e11 and the loss meter hands it to
+                          # the Decimal head: 2e-12 here before the meter (1.4e-15 and
+                          # 1.5e-15 now), and 1.2e-13 at s - 1 = -2.5, still the float
+                          # path but now measured rather than assumed.
+                          (4.5, -60.66091533518771 - 8.86044042638924j, 1e-13),
+                          (5.5, -60.66091533518771 - 8.86044042638924j, 1e-13),
+                          (3.5, -60.66091533518771 - 8.86044042638924j, 1e-12)]:
             _check_c(f"polylog({s},{z}) inverted large |s|", st.polylog(s, z),
                      complex(mp.polylog(s, mp.mpc(z))), results, tol=tol)
     # The inversion and the Erdelyi series are independent algorithms; where they overlap

@@ -30,7 +30,7 @@ from __future__ import annotations
 import cmath
 import functools
 import math
-from decimal import Decimal, localcontext
+from decimal import Decimal, getcontext, localcontext
 from fractions import Fraction
 
 import numpy as np
@@ -52,8 +52,10 @@ _LN_SQRT_2PI = Decimal(
 _DEC_PREC = 50
 
 
+# 86 digits: the working precision of the Decimal Hurwitz head is capped by the digits
+# the constants carry, and the band above |s| = 34 works in up to 84.
 _PI_DEC = Decimal(
-    "3.14159265358979323846264338327950288419716939937510582097494459"
+    "3.1415926535897932384626433832795028841971693993751058209749445923078164062862089986280"
 )
 
 
@@ -77,7 +79,19 @@ _BERN_EXACT = ("1/6", "-1/30", "1/42", "-1/30", "5/66", "-691/2730", "7/6",
                "-236364091/2730", "8553103/6", "-23749461029/870",
                "8615841276005/14322", "-7709321041217/510", "2577687858367/6",
                "-26315271553053477373/1919190", "2929993913841559/6",
-               "-261082718496449122051/13530")
+               "-261082718496449122051/13530",
+               "1520097643918070802691/1806", "-27833269579301024235023/690",
+               "596451111593912163277961/282",
+               "-5609403368997817686249127547/46410")
+
+
+@functools.lru_cache(maxsize=None)
+def _bern_ratio(j: int) -> tuple[int, int]:
+    """(numerator, denominator) of B_j.  Parsing the rational string is what costs here
+    (11 us a call against 1.5 with the integers in hand), so the exact integers are
+    cached and only the rounding Decimal(num)/Decimal(den) is redone per call, at the
+    caller's precision."""
+    return Fraction(_BERN_EXACT[j // 2 - 1]).as_integer_ratio()
 
 
 def _bern_dec(j: int) -> Decimal:
@@ -88,7 +102,7 @@ def _bern_dec(j: int) -> Decimal:
         return Decimal("-0.5")
     if j % 2:
         return Decimal(0)
-    num, den = Fraction(_BERN_EXACT[j // 2 - 1]).as_integer_ratio()
+    num, den = _bern_ratio(j)
     return Decimal(num) / Decimal(den)
 
 
@@ -130,7 +144,7 @@ def _dec_atan(x: Decimal) -> Decimal:
     # where the series needs ~20 terms for 30 digits instead of thousands near x = 1.
     for _ in range(2):
         x = x / (1 + (1 + x * x).sqrt())
-    eps = Decimal(1).scaleb(-_DEC_PREC - 8)
+    eps = Decimal(1).scaleb(-getcontext().prec - 8)
     xx = x * x
     term = total = x
     n = 1
@@ -152,25 +166,22 @@ def _dec_sincos(v: Decimal) -> tuple[Decimal, Decimal]:
         v -= two_pi
     elif v < -_PI_DEC:
         v += two_pi
-    eps = Decimal(1).scaleb(-_DEC_PREC - 8)
-    vv = v * v
-
-    sin_t = sin_v = v
+    eps = Decimal(1).scaleb(-getcontext().prec - 8)
+    # One pass for both sums: t_n = v^n/n! serves sin from the odd n and cos from the
+    # even ones, which halves the loop (the two used to run separately).
+    term = v
+    sin_v = v
+    cos_v = Decimal(1)
     n = 1
     while True:
-        sin_t = -sin_t * vv / ((n + 1) * (n + 2))
-        n += 2
-        sin_v += sin_t
-        if abs(sin_t) <= eps:
-            break
-
-    cos_t = cos_v = Decimal(1)
-    n = 0
-    while True:
-        cos_t = -cos_t * vv / ((n + 1) * (n + 2))
-        n += 2
-        cos_v += cos_t
-        if abs(cos_t) <= eps:
+        n += 1
+        term = term * v / n
+        half = n >> 1
+        if n & 1:
+            sin_v = sin_v - term if half & 1 else sin_v + term
+        else:
+            cos_v = cos_v - term if half & 1 else cos_v + term
+        if abs(term) <= eps:
             break
     return sin_v, cos_v
 
@@ -192,7 +203,9 @@ def _dec_power(base: tuple, er: Decimal, ei: Decimal) -> tuple:
     """base ** (er + i ei) for a complex Decimal base, exp(e log base)."""
     if base[0] == 0 and base[1] == 0:
         raise ZeroDivisionError("0 to a power is undefined")
-    ln_r = (base[0] * base[0] + base[1] * base[1]).sqrt().ln()
+    # ln|base| from the square, not from its root: .sqrt() then .ln() costs a sqrt for
+    # nothing (measured 7 us a call against a multiply here).
+    ln_r = (base[0] * base[0] + base[1] * base[1]).ln() / 2
     arg = _dec_atan2(base[1], base[0])
     mag = (er * ln_r - ei * arg).exp()
     sin_p, cos_p = _dec_sincos(er * arg + ei * ln_r)
@@ -231,14 +244,21 @@ def _hurwitz_zeta_dec(s: complex, a: complex, n_terms: int) -> complex:
     For Re s < 0 the truncation error of the sum falls like n_terms^{-|Re s|} while its
     cancellation grows like n_terms^{|Re s|}.  float64 can only afford the short head
     (three terms, measured 2e-9 at |s| = 9.2); with the cancellation digits added back
-    the head can be lengthened to eight and the same points hold 1e-15.  Recomputing the
+    the head can be lengthened to eight and the same points hold 1e-15.  The Bernoulli
+    count is what sets the ceiling above (see _hurwitz_tail_terms), and the working
+    precision follows |s| (55 digits to |s| = 34, 84 above it).  Recomputing the
     identical (N, K) in higher precision alone does nothing -- measured -- so both
     changes are needed at once, and both are needed for the Bernoulli coefficients too
     (see the exact-B_2k note below).
     """
     digits = 25 + int(abs(s.real) * math.log10(n_terms)) + 1
     with localcontext() as ctx:
-        ctx.prec = min(digits, 55)     # _PI_DEC carries 60
+        # 55 digits hold 5e-15 up to the band's old ceiling of |s| = 34; past it the head
+        # cancels harder and the extra working digits are what buys the band, _PI_DEC
+        # carrying 86.  Below the ceiling, asking for them would only cost time.
+        wide = abs(s.real) > _HURWITZ_DEC_NARROW_MAX
+        ctx.prec = min(digits, _HURWITZ_DEC_DIGITS_WIDE if wide
+                       else _HURWITZ_DEC_DIGITS)
         sr, si = Decimal(s.real), Decimal(s.imag)
         ar, ai = Decimal(a.real), Decimal(a.imag)
 
@@ -256,16 +276,19 @@ def _hurwitz_zeta_dec(s: complex, a: complex, n_terms: int) -> complex:
                 term = _dec_cmul(term, _dec_power(ratio, sr, si))
             total = _dec_cadd(total, term)
 
+        # x^{-s}, and the two neighbours x^{1-s} and x^{-s-1} from it: one power of x
+        # used to cost three (measured 600 us of the 8 ms call at |s| = 23.5).
         x = (ar + n_terms, ai)
-        total = _dec_cadd(total, _dec_cdiv(_dec_power(x, 1 - sr, -si), (sr - 1, si)))
-        total = _dec_cadd(total, _dec_cscale(_dec_power(x, -sr, -si), Decimal("0.5")))
+        x_pow = _dec_power(x, -sr, -si)
+        total = _dec_cadd(total, _dec_cdiv(_dec_cmul(x_pow, x), (sr - 1, si)))
+        total = _dec_cadd(total, _dec_cscale(x_pow, Decimal("0.5")))
 
         # sum_k B_2k/(2k)! (s)_{2k-1} x^{-s-2k+1}
         rising = (sr, si)                 # (s)_{2k-1} at k = 1
         fac = Decimal(2)                  # (2k)!
         x_sq = _dec_cmul(x, x)
-        x_pow = _dec_power(x, -sr - 1, -si)
-        for k in range(1, _HURWITZ_TAIL_TERMS + 1):
+        x_pow = _dec_cdiv(x_pow, x)
+        for k in range(1, _hurwitz_tail_terms(abs(s.real)) + 1):
             # exact B_2k: the float table below is only 17 digits, and these terms are
             # O(1e6) against an answer of O(1e-3) -- that pairing alone cost 2e-8 here.
             coef = (_bern_dec(2 * k) / fac, Decimal(0))
@@ -402,13 +425,40 @@ _HURWITZ_TAIL_TERMS = 20
 # like n_terms^{|Re s|}: 8 terms hold 1e-15 to |s| = 16.5, 12 terms hold 7e-15 at
 # 17.5, 24 terms hold 4e-13 at 20.5.
 #
-# With the 20-term tail the ceiling is the working precision (55 digits), not the head:
-# over |z| = 70 .. 1e7 including complex z, the worst measured error is 5e-15 at
-# |s| = 34.5, 3e-14 at 35.5, 2e-13 at 36.5 and 8e-12 at 37.5.  Lengthening the head
-# past 24 makes this worse (at 40 terms it is 1e-11 already at |s| = 34.5), because the
-# extra cancellation eats the digits the tail would have bought.
+# Lengthening the head past 24 makes the sum worse (at 40 terms it is 1e-11 already at
+# |s| = 34.5), because the extra cancellation eats the digits the tail would have bought.
 _HURWITZ_DEC_MIN = 5.0
-_HURWITZ_DEC_MAX = 34.0
+# Ceiling of the Decimal band.  It is set by the Bernoulli TAIL COUNT, not by precision:
+# at |s| = 40.5 the sum is wrong by 5e-2 at 81 digits and identical at 120, because the
+# corrections have not turned over yet (their ratio there is 6.5e-3 per term).  With
+# _hurwitz_tail_terms below, the band measures 1.5e-14 out to |s| = 40 over 210 points
+# with |ln z| = 5.1 .. 6.5 and all arguments; it was 1e5 relative error above the old
+# ceiling of 34, where the float64 head was all that ran.
+_HURWITZ_DEC_MAX = 40.0
+
+
+def _hurwitz_tail_terms(as_: float) -> int:
+    """
+    Bernoulli corrections for the Decimal sum.
+
+    The truncation error is the size of the first omitted term, and the terms only turn
+    over near k ~ pi|s|, so the count has to grow with |s|: the measured minimum for
+    1e-14 on this band is |s|/2 - 1 (16 at |s| = 34, 18 at 38, 21 at 39), and the rule
+    below keeps four terms of margin.  A fixed 20 is what set the old ceiling of 34: at
+    |s| = 39 it is 4e-9 and no amount of working precision repairs that (measured the
+    same at 82, 90, 100 and 120 digits).
+    """
+    return max(_HURWITZ_TAIL_TERMS, int(as_ / 2.0) + 4)
+
+
+_HURWITZ_DEC_DIGITS = 55            # working digits up to |s| = 34 (measured 5e-15)
+_HURWITZ_DEC_DIGITS_WIDE = 84       # ... and above it, where _PI_DEC's 86 are enough
+_HURWITZ_DEC_NARROW_MAX = 34.0
+
+# Cancellation meter for the float64 head: its relative error is ~eps * scale/|total|
+# (see the end of _hurwitz_zeta_cplx), so a ratio above this hands the sum to the
+# Decimal head rather than returning the degraded value.
+_HURWITZ_LOSS = 1e3
 
 
 def _hurwitz_head_terms(as_: float) -> int:
@@ -861,11 +911,20 @@ def _polylog_erdelyi(s: float, z: float) -> float:
     # _loggamma_dec per term, which cost ~150 us each and made a single
     # polylog(2, 0.6) take 4 ms.
     ln2, lnpi = _ln_constants()
+    # ... and then used as floats.  Every term of the sum is assembled in log space and
+    # exponentiated at the end, so the Decimal copy bought no digits the float64 inputs
+    # (zeta, sin, and the 17-digit log-gamma) do not already limit: it cost one 50-digit
+    # .ln() per order (measured 400 of the 670 us in polylog(2, 0.9)).
+    ln2 = float(ln2)
+    lnpi = float(lnpi)
     k_neg = max(0, int(math.ceil(s)))          # first k with s - k < 0
     x_neg = 1.0 - s + k_neg                    # = 1 - (s - k_neg), always > 1
-    with localcontext() as ctx:
-        ctx.prec = _DEC_PREC
-        ln_gamma_x = _loggamma_dec(Decimal(x_neg)) if k_neg < 200 else Decimal(0)
+    if k_neg < 200:
+        with localcontext() as ctx:
+            ctx.prec = _DEC_PREC
+            ln_gamma_x = float(_loggamma_dec(Decimal(x_neg)))
+    else:
+        ln_gamma_x = 0.0
 
     total = 0.0
     log_fac = 0.0                   # ln k!
@@ -899,12 +958,8 @@ def _polylog_erdelyi(s: float, z: float) -> float:
                 sign, log_abs_zk = 0.0, 0.0
             else:
                 zom = _zeta_em(x)          # > 0 for x > 1
-                with localcontext() as ctx:
-                    ctx.prec = _DEC_PREC
-                    log_dec = (Decimal(sk) * ln2 + Decimal(sk - 1.0) * lnpi
-                               + Decimal(str(abs(sinp))).ln() + ln_gamma_x
-                               + Decimal(str(zom)).ln())
-                log_abs_zk = float(log_dec)
+                log_abs_zk = (sk * ln2 + (sk - 1.0) * lnpi
+                              + math.log(abs(sinp)) + ln_gamma_x + math.log(zom))
                 sign = 1.0 if sinp > 0 else -1.0
 
         if sign == 0.0:
@@ -929,9 +984,7 @@ def _polylog_erdelyi(s: float, z: float) -> float:
         log_fac += math.log(k + 1)
         # advance ln Gamma(x) -> ln Gamma(x + 1) for the next k
         if sk < 0.0:
-            with localcontext() as ctx:
-                ctx.prec = _DEC_PREC
-                ln_gamma_x += Decimal(math.log(1.0 - sk))
+            ln_gamma_x += math.log(1.0 - sk)
 
     if is_int:
         log_coef = pole_k * log_absL - float(log_gamma(n_int))
@@ -1005,21 +1058,43 @@ def _hurwitz_zeta_cplx(s: complex, a: complex) -> complex:
         # cancellation: 2e-9 -> 1e-15 at |s| = 9.2, at ~3 ms a call (more terms higher up).
         return _hurwitz_zeta_dec(s, a, _hurwitz_head_terms(as_))
 
-    total = sum(cmath.exp(-s * cmath.log(a + k)) for k in range(n_terms))
+    total = 0.0j
+    scale = 0.0                      # sum of |term|: the cancellation meter below
+    for k in range(n_terms):
+        term = cmath.exp(-s * cmath.log(a + k))
+        total += term
+        scale += abs(term)
     x = a + n_terms
     ln_x = cmath.log(x)
-    total += cmath.exp((1.0 - s) * ln_x) / (s - 1.0)
-    total += 0.5 * cmath.exp(-s * ln_x)
+    term = cmath.exp((1.0 - s) * ln_x) / (s - 1.0)
+    total += term
+    scale += abs(term)
+    term = 0.5 * cmath.exp(-s * ln_x)
+    total += term
+    scale += abs(term)
 
     # sum_k B_2k/(2k)! (s)_{2k-1} x^{-s-2k+1}
     rising = s                       # (s)_{2k-1} at k = 1
     fac = 2.0                        # (2k)!
     x_pow = cmath.exp((-s - 1.0) * ln_x)
     for k, b in enumerate(_BERN_HURWITZ, start=1):
-        total += b / fac * rising * x_pow
+        term = b / fac * rising * x_pow
+        total += term
+        scale += abs(term)
         rising *= (s + 2.0 * k - 1.0) * (s + 2.0 * k)
         fac *= (2.0 * k + 1.0) * (2.0 * k + 2.0)
         x_pow /= x * x
+    # This sum is only as accurate as |total| / scale says: each term carries eps of
+    # its own size, so the relative error is ~eps*scale/|total| whatever the head and
+    # tail lengths are.  Where that is worse than the band the Decimal head provides,
+    # redo it there instead of returning the degraded value -- this is what the
+    # inversion needed at |ln z| ~ 5 and |1 - s| ~ 4, where it measured 2e-12.
+    # Only below Re s = 0, and only up to the band's ceiling: the Decimal routine's head
+    # length rule is the non-integer negative-order one, and above the ceiling the
+    # digits it works in are no longer enough (measured 1e5 relative error at s = 40).
+    if (s.real < 0.0 and as_ <= _HURWITZ_DEC_MAX
+            and scale > _HURWITZ_LOSS * abs(total)):
+        return _hurwitz_zeta_dec(s, a, _hurwitz_head_terms(as_))
     return total
 
 
@@ -1032,11 +1107,12 @@ def _polylog_jonquiere(s: complex, z: complex) -> complex:
     series, at the price of one Hurwitz zeta evaluation.
 
     Accuracy is limited by the Hurwitz zeta it contains.  For an integer order that is
-    now exact (the Bernoulli polynomial), so the whole inversion measures 1e-15 at
-    |s| = 40; for a non-integer order it is 3e-9 at |s| = 9.2, the float64 floor of the
-    Euler-Maclaurin sum there (worst over |z| = 70 .. 1e7).  The Gamma prefactor and the
-    rest term are both ~1e-15; the Erdelyi branch has no such loss and is preferred
-    wherever it converges (|ln z| < 5).
+    exact (the Bernoulli polynomial), so the whole inversion measures 1e-15 at |s| = 40;
+    for a non-integer order it is 1e-14 out to |s| = 40 through the Decimal head, and
+    the float64 sum it falls back to outside that band measures its own cancellation
+    and hands over to Decimal when it has spent more than ~1e3 of its 1e16 margin.  The
+    Gamma prefactor and the rest term are both ~1e-15; the Erdelyi branch has no such
+    loss and is preferred wherever it converges (|ln z| < 5).
     """
     a = cmath.log(z) / (2.0j * math.pi)
     rest = cmath.exp(1j * math.pi * s) * _polylog_cplx(s, 1.0 / z)
