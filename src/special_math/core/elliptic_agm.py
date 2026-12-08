@@ -69,8 +69,19 @@ _C3 = np.float64(9.0 / 22.0)
 _C4 = np.float64(3.0 / 26.0)
 _C5 = np.float64(0.25) * _C3
 _C6 = np.float64(1.5) * _C4
-_C7 = np.float64(0.5) * _C2  # = 1/3 for R_J
-_C8 = _C3 + _C3
+# R_J's cubic correction has its own coefficients (Numerical Recipes 6.11): C2 and C3
+# differ from R_D's above, and using R_D's pair there was a real error -- see the note
+# in carlson_rj.
+_J1 = np.float64(3.0 / 14.0)
+_J2 = np.float64(1.0 / 3.0)
+_J3 = np.float64(3.0 / 22.0)
+_J4 = np.float64(3.0 / 26.0)
+_J5 = np.float64(0.75) * _J3
+_J6 = np.float64(1.5) * _J4
+# Tolerance for the R_J duplication loop specifically.  Its correction is weaker than
+# R_F's (residual O(delta^2) against O(delta^6)), so 1e-5 leaves 3.6e-11 on the table:
+# 1e-8 measures 7.5e-16 over 67 arguments at 15 duplications.
+_RTOL_RJ = np.float64(1e-8)
 
 __all__ = [
     "agm",
@@ -290,6 +301,7 @@ def carlson_rj(
     """
     if rtol is None:
         rtol = float(_RTOL_CARLSON)
+    loop_tol = min(rtol, float(_RTOL_RJ))
 
     x_ = np.float64(x)
     y_ = np.float64(y)
@@ -307,7 +319,7 @@ def carlson_rj(
     total = np.float64(0.0)
     fac = np.float64(1.0)
 
-    for _ in range(_MAX_ITER_CARLSON):
+    for step in range(_MAX_ITER_CARLSON):
         sx = math.sqrt(float(xt))
         sy = math.sqrt(float(yt))
         sz = math.sqrt(float(zt))
@@ -318,7 +330,7 @@ def carlson_rj(
         alpha = alpha * alpha
         beta = pt * (pt + lam) * (pt + lam)
 
-        total = total + fac * carlson_rc(float(alpha), float(beta), rtol)
+        total = total + fac * carlson_rc(float(alpha), float(beta), loop_tol)
         fac = np.float64(0.25) * fac
 
         xt = np.float64(0.25) * (xt + lam)
@@ -326,27 +338,35 @@ def carlson_rj(
         zt = np.float64(0.25) * (zt + lam)
         pt = np.float64(0.25) * (pt + lam)
 
-        ave = np.float64(0.2) * (xt + yt + zt + np.float64(3.0) * pt)
+        # x, y, z and p duplicated together approach a common limit, and p carries
+        # weight 3 there, so the mean is (x + y + z + 3p) / 6.  It used to be divided by
+        # 5, which no assignment of the four can satisfy: the deviation never fell below
+        # 1/6, the loop ran to _MAX_ITER_CARLSON on every call (100 R_C evaluations at
+        # 100 x 1e-5-sized steps, 1.2 ms for one ellippi), and the cubic correction was
+        # lost to fac underflow at 4**-100.  With the right mean it converges in 8.
+        ave = np.float64(1.0 / 6.0) * (xt + yt + zt + np.float64(3.0) * pt)
         delx = (ave - xt) / ave
         dely = (ave - yt) / ave
         delz = (ave - zt) / ave
         delp = (ave - pt) / ave
 
-        if max(abs(delx), abs(dely), abs(delz), abs(delp)) <= rtol:
+        # Not before four duplications: arguments that start out nearly equal (all of
+        # 2, 2 + 1e-10, 2 + 2e-10, 2 + 3e-10) satisfy the deviation test on the first
+        # pass, and stopping there measures 9.4e-13 with the mean and correction above
+        # (2.3e-16 from four on).
+        if step >= 4 and max(abs(delx), abs(dely), abs(delz), abs(delp)) <= loop_tol:
             break
 
     ea = delx * (dely + delz) + dely * delz
     eb = delx * dely * delz
     ec = delp * delp
-    ed = ea - np.float64(3.0) * ec
+    ed = ea - np.float64(6.0) * ec
     ee = eb + np.float64(2.0) * delp * (ea - ec)
 
     corr = (
         np.float64(1.0)
-        + ed * (-_C1 + _C5 * ed - _C6 * ee)
-        + eb * (_C7 + delp * (-_C8 + delp * _C4))
-        + delp * ea * (_C2 - delp * _C3)
-        - _C2 * delp * ec
+        + ed * (-_J1 + _J5 * ed - _J6 * delz * ee)
+        + delz * (_J2 * ee + delz * (-_J3 * ec + delz * _J4 * ea))
     )
 
     return np.float64(3.0) * total + fac * corr / (ave * math.sqrt(float(ave)))

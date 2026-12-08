@@ -50,6 +50,11 @@ _DEC_PREC = 80
 # Si/Ci: optimal-truncation error is ~e^{-x}, so x ~ 45 is needed for 1e-15.
 # Fresnel: error is ~e^{-x^2/2}, so x ~ 18 already gives 1e-71.
 _EI_ASYM_MIN = np.float64(50.0)
+# Below _E1_CF_MIN the convergent series is both fast and exact; above it the fraction
+# is.  The float64 copy of that series is exact to double rounding below _E1_FLOAT_MAX
+# and loses a digit per halving of x after it, so the Decimal one covers [0.5, 5).
+_E1_CF_MIN = np.float64(5.0)
+_E1_FLOAT_MAX = np.float64(0.5)
 _OSC_ASYM_MIN = np.float64(45.0)
 _FRESNEL_ASYM_MIN = np.float64(18.0)
 
@@ -170,6 +175,62 @@ def _e1_series(x: float) -> float:
         return _to_float(-g - xd.ln() - total)
 
 
+def _e1_series_float(x: float) -> float:
+    """
+    The same convergent series in float64, for x < 0.5.
+
+    Below 0.5 the largest term is O(1) against an answer of O(0.5), so there is no
+    cancellation to absorb and 60-digit arithmetic buys nothing: measured worst 2.5e-16
+    over (0, 0.5] (0.002-step sweep), which is double rounding, against 280 us for the
+    Decimal loop.  At 0.68 it is already 7e-16 and at 1.44 6e-15, hence the edge here.
+    """
+    term = -x
+    total = -x
+    n = 1
+    while True:
+        n += 1
+        term = term * (-x) / n
+        add = term / n
+        total += add
+        if abs(add) <= abs(total) * 1e-18 or n > 10000:
+            break
+    return -EULER_GAMMA - math.log(x) - total
+
+
+def _e1_contfrac(x: float) -> float:
+    """
+    E1(x) = e^{-x} / (x + 1 - 1/(x + 3 - 4/(x + 5 - 9/(x + 7 - ...)))), by modified Lentz.
+
+    The convergent series above needs ~15·x terms, and each of them carries eps of its
+    own size against an answer that has already lost e^x/x to cancellation: at x = 20
+    that is 300 sixty-digit terms and 480 us.  The continued fraction converges in 11
+    terms there and measures 1.5e-16; over [5, 50] its worst is 9.8e-16 at x = 6.25
+    (0.25-step sweep, mpmath at 50 digits).  It is NOT used below 5, where the series is
+    exact and the fraction dips to 4.5e-15 (x = 3.5).
+    """
+    tiny = 1e-300
+    b = x + 1.0
+    f = C = b
+    D = 0.0
+    k = 1
+    while True:
+        a = -float(k * k)
+        b = x + 2.0 * k + 1.0
+        D = b + a * D
+        if D == 0.0:
+            D = tiny
+        C = b + a / C
+        if C == 0.0:
+            C = tiny
+        D = 1.0 / D
+        delta = C * D
+        f *= delta
+        k += 1
+        if abs(delta - 1.0) < 1e-18 or k > 500:
+            break
+    return math.exp(-x) / f
+
+
 def _e1_asymptotic(x: float) -> float:
     """E1(x) ~ e^{-x}/x * sum_{n>=0} (-1)^n n!/x^n, optimally truncated near n ~ x."""
     term = np.float64(1.0)
@@ -202,6 +263,10 @@ def e1(x: float) -> np.float64:
 
     if x > _EI_ASYM_MIN:
         return np.float64(_e1_asymptotic(x))
+    if x >= _E1_CF_MIN:
+        return np.float64(_e1_contfrac(float(x)))
+    if x <= _E1_FLOAT_MAX:
+        return np.float64(_e1_series_float(float(x)))
 
     return np.float64(_e1_series(x))
 
