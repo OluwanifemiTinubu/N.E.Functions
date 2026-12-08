@@ -266,13 +266,14 @@ def run_all():
         # measure 1e-14 and 4e-15.
         # The remaining ceiling was that tail again.  A fixed 20 corrections hold the
         # band to |s| = 34 and break at 40.5 (5e-2 at 81 working digits, and the same
-        # at 120, so it was never precision); the count now follows |s|/2 + 4, and with
-        # up to 110 working digits the band runs to |s| = 70: bit-identical to mpmath at
-        # 42, 46, 50, 55, 60, 65 and 70 over a grid of complex a, and 1.5e-14 over 210
-        # end-to-end points with |ln z| = 5.1 .. 6.5.  At |s| = 70 the working digits are
-        # the limit again (9e-14, the last stretch of the band), and above 72 the
-        # _BERN_EXACT table itself ends.  Both limits are documented at the constants.
-        # Tolerances sit ~3x above the measured values.
+        # at 120, so it was never precision); the count now follows |s|/2 + 6, and the
+        # band runs to |s| = 108, where the exact-Bernoulli table ends: the Hurwitz sum
+        # itself is bit-identical to mpmath (300 dps) at every |s| = 70.5 .. 108.5 on
+        # three complex a.  Four terms of margin, the old rule, left 5.2e-14 at
+        # |s| = 73.5 -- an order where the omitted term sits on a tail maximum.
+        # End to end the sum is not what limits these: the inversion's float64 prefactor
+        # (2 pi)^s e^{i pi s/2}/Gamma(s) carries ~|s| * eps of phase, 5e-14 .. 1.5e-13
+        # measured from |s| = 71.5 to 107.5.  Tolerances sit ~3x above the measured values.
         for s, z, tol in [(10.0, 100.0 - 200.0j, 1e-13), (10.0, 1e4 + 0.0j, 1e-13),
                           (20.0, 100.0 - 200.0j, 1e-13), (30.0, 1e4 + 0.0j, 1e-13),
                           (40.0, 1e4 + 0.0j, 1e-13),
@@ -318,7 +319,22 @@ def run_all():
                           (42.5, -64.738206223074 - 32.561830622276j, 1e-13),
                           (50.5, 6.777533013330 - 5.604584767259j, 1e-13),
                           (60.5, -74.273120660049 - 111.074086011481j, 1e-13),
-                          (70.5, -42.598247829506 + 207.094552504577j, 1e-13)]:
+                          (70.5, -42.598247829506 + 207.094552504577j, 1e-13),
+                          # ... and up to the new ceiling of |s| = 108, which is where
+                          # the exact-Bernoulli table stops (60 tail terms, B_120).
+                          # |s| = 73.5 is the order the old four-term margin missed.
+                          # Measured 4.9e-14, 1.4e-13 and 1.5e-13.  Non-integer at the
+                          # ceiling itself, since integer order takes the exact
+                          # Bernoulli polynomial and never reaches the band: measured
+                          # 5.2e-14 and 1.4e-16.  (mpmath's own reference is what makes
+                          # these expensive to check -- it needs 25 s at s = 107.5 for
+                          # some z and 0.9 s for others, so the z below are chosen
+                          # cheap; the band itself is 18 ms regardless.)
+                          (73.5, -64.738206223074 - 32.561830622276j, 2e-13),
+                          (79.5, -42.598247829506 + 207.094552504577j, 2e-13),
+                          (99.5, -74.273120660049 - 111.074086011481j, 2e-13),
+                          (107.5, 100.0 - 200.0j, 2e-13),
+                          (107.5, 6.777533013330 - 5.604584767259j, 2e-13)]:
             _check_c(f"polylog({s},{z}) inverted large |s|", st.polylog(s, z),
                      complex(mp.polylog(s, mp.mpc(z))), results, tol=tol)
     # The inversion and the Erdelyi series are independent algorithms; where they overlap

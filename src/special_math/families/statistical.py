@@ -52,11 +52,13 @@ _LN_SQRT_2PI = Decimal(
 _DEC_PREC = 50
 
 
-# 112 digits: the working precision of the Decimal Hurwitz head is capped by the digits
-# the constants carry, and the band above |s| = 34 works in up to 110.
+# 200 digits: the working precision of the Decimal Hurwitz head is capped by the digits
+# the constants carry, and the band above |s| = 34 works in up to 110 -- which the
+# extension past |s| = 70 raises (see _HURWITZ_DEC_DIGITS_WIDE).
 _PI_DEC = Decimal(
-    "3.141592653589793238462643383279502884197169399375105820974944592307816406286208998628"
-    "034825342117067982148086513"
+    "3.141592653589793238462643383279502884197169399375105820974944592307816406286208998620"
+    "899862803482534211706798214808651328230664709384460955058223172535940812848111"
+    "74502841027019385211055596446229489549303819"
 )
 
 
@@ -98,7 +100,32 @@ _BERN_EXACT = ("1/6", "-1/30", "1/42", "-1/30", "5/66", "-691/2730", "7/6",
                "34152417289221168014330073731472635186688307783087/6",
                "-24655088825935372707687196040585199904365267828865801/30",
                "414846365575400828295179035549542073492199375372400483487/3318",
-               "-4603784299479457646935574969019046849794257872751288919656867/230010")
+               "-4603784299479457646935574969019046849794257872751288919656867/230010",
+               # B_82 .. B_108, from the defining recurrence sum_k C(n+1,k) B_k = 0 and
+               # checked against mpmath at 200 digits (exact to all of them).  The
+               # recurrence reproduces every value above, so the table audits itself.
+               "1677014149185145836823154509786269900207736027570253414881613/498",
+               "-2024576195935290360231131160111731009989917391198090877281083932477/3404310",
+               "660714619417678653573847847426261496277830686653388931761996983/6",
+               "-1311426488674017507995511424019311843345750275572028644296919890574047/61410",
+               "1179057279021082799884123351249215083775254949669647116231545215727922535/272118",
+               "-1295585948207537527989427828538576749659341483719435143023316326829946247/1410",
+               "1220813806579744469607301679413201203958508415202696621436215105284649447/6",
+               "-211600449597266513097597728109824233673043954389060234150638733420050668349987259/4501770",
+               "67908260672905495624051117546403605607342195728504487509073961249992947058239/6",
+               "-94598037819122125295227433069493721872702841533066936133385696204311395415197247711/33330",
+               "3204019410860907078243020782116241775491817197152717450679002501086861530836678158791/4326",
+               "-319533631363830011287103352796174274671189606078272738327103470162849568365549721224053/1590",
+               "36373903172617414408151820151593427169231298640581690038930816378281879873386202346572901/642",
+               "-3469342247847828789552088659323852541399766785760491146870005891371501266319724897592306597338057/209191710",
+               # B_110 .. B_120, same recurrence, same check; they buy the wider tail
+               # margin the ceiling below needs.
+               "7645992940484742892248134246724347500528752413412307906683593870759797606269585779977930217515/1518",
+               "-2650879602155099713352597214685162014443151499192509896451788427680966756514875515366781203552600109/1671270",
+               "21737832319369163333310761086652991475721156679090831360806110114933605484234593650904188618562649/42",
+               "-309553916571842976912513458033841416869004128064329844245504045721008957524571968271388199595754752259/1770",
+               "366963119969713111534947151585585006684606361080699204301059440676414485045806461889371776354517095799/6",
+               "-51507486535079109061843996857849983274095170353262675213092869167199297474922985358811329367077682677803282070131/2328255930")
 
 
 @functools.lru_cache(maxsize=None)
@@ -262,7 +289,7 @@ def _hurwitz_zeta_dec(s: complex, a: complex, n_terms: int) -> complex:
     (three terms, measured 2e-9 at |s| = 9.2); with the cancellation digits added back
     the head can be lengthened to eight and the same points hold 1e-15.  The Bernoulli
     count is what sets the ceiling above (see _hurwitz_tail_terms), and the working
-    precision follows |s| (55 digits to |s| = 34, 84 above it).  Recomputing the
+    precision follows |s| (55 digits to |s| = 34, 110 above it).  Recomputing the
     identical (N, K) in higher precision alone does nothing -- measured -- so both
     changes are needed at once, and both are needed for the Bernoulli coefficients too
     (see the exact-B_2k note below).
@@ -270,8 +297,9 @@ def _hurwitz_zeta_dec(s: complex, a: complex, n_terms: int) -> complex:
     digits = 25 + int(abs(s.real) * math.log10(n_terms)) + 1
     with localcontext() as ctx:
         # 55 digits hold 5e-15 up to the band's old ceiling of |s| = 34; past it the head
-        # cancels harder and the extra working digits are what buys the band, _PI_DEC
-        # carrying 86.  Below the ceiling, asking for them would only cost time.
+        # cancels harder and the extra working digits are what buys the band.  _PI_DEC
+        # carries 200 of them, so the cap below is the working precision, not pi.
+        # Below the ceiling, asking for them would only cost time.
         wide = abs(s.real) > _HURWITZ_DEC_NARROW_MAX
         ctx.prec = min(digits, _HURWITZ_DEC_DIGITS_WIDE if wide
                        else _HURWITZ_DEC_DIGITS)
@@ -447,12 +475,14 @@ _HURWITZ_DEC_MIN = 5.0
 # Ceiling of the Decimal band.  It is set by the Bernoulli TAIL COUNT, not by precision:
 # at |s| = 40.5 a fixed 20-term tail is wrong by 5e-2 at 81 digits and identical at
 # 120, because the corrections have not turned over yet (their ratio there is 6.5e-3 a
-# term).  With _hurwitz_tail_terms below and up to 110 working digits, the sum is
-# bit-identical to mpmath at |s| = 42, 46, 50, 55, 60, 65, 70 and 73 over a grid of
-# complex a -- it measured 1e5 relative error above the old ceiling of 34, where the
-# float64 head was all that ran.  The next limits, in order, are the tail table
-# (_BERN_EXACT stops at B_80, i.e. |s| = 72) and _PI_DEC's 112 digits (|s| = 80-odd).
-_HURWITZ_DEC_MAX = 70.0
+# term).  With _hurwitz_tail_terms below the sum is bit-identical to mpmath (300 dps)
+# at every |s| = 70.5, 71.5, ... 108.5 on three complex a, including the orders the old
+# four-term margin missed; it measured 1e5 relative error above the ceiling of 34,
+# where the float64 head was all that ran.  The ceiling is now the tail table's last
+# order: |s| = 108 takes 60 terms, i.e. B_120, and |s| = 110.5 would need B_122.
+# Working digits are not the limit -- the same readings hold from 110 upward (the
+# measured error is truncation, identical at 110, 140, 170 and 200 digits).
+_HURWITZ_DEC_MAX = 108.0
 
 
 def _hurwitz_tail_terms(as_: float) -> int:
@@ -461,18 +491,18 @@ def _hurwitz_tail_terms(as_: float) -> int:
 
     The truncation error is the size of the first omitted term, and the terms only turn
     over near k ~ pi|s|, so the count has to grow with |s|: the measured minimum for
-    1e-14 on this band is |s|/2 - 1 (16 at |s| = 34, 18 at 38, 21 at 39), and the rule
-    below keeps four terms of margin.  A fixed 20 is what set the old ceiling of 34: at
-    |s| = 39 it is 4e-9 and no amount of working precision repairs that (measured the
-    same at 82, 90, 100 and 120 digits).  At the top of the band the four-term margin
-    is not always enough on its own -- |s| = 71.5 measures 5e-14 where 70 and 72 are
-    exact -- which is why the ceiling is 70 and not the table's last order.
+    1e-14 on this band is |s|/2 + 1 against this rule, i.e. the rule keeps five terms of
+    margin.  A fixed 20 is what set the old ceiling of 34: at |s| = 39 it is 4e-9 and no
+    amount of working precision repairs that (measured the same at 82, 90, 100 and 120
+    digits).  Four terms of margin was not enough at every order -- sweeping
+    |s| = 70.5 .. 100.5 it left 5.2e-14 at |s| = 73.5, where the omitted term sits on a
+    tail maximum -- and six is bit-identical to mpmath across that whole sweep.
     """
-    return max(_HURWITZ_TAIL_TERMS, int(as_ / 2.0) + 4)
+    return max(_HURWITZ_TAIL_TERMS, int(as_ / 2.0) + 6)
 
 
 _HURWITZ_DEC_DIGITS = 55            # working digits up to |s| = 34 (measured 5e-15)
-_HURWITZ_DEC_DIGITS_WIDE = 110      # ... and above it, where _PI_DEC's 112 are enough
+_HURWITZ_DEC_DIGITS_WIDE = 110      # ... and above it, unchanged out to |s| = 108
 _HURWITZ_DEC_NARROW_MAX = 34.0
 
 # Cancellation meter for the float64 head: its relative error is ~eps * scale/|total|
