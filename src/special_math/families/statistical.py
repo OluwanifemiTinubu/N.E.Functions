@@ -52,10 +52,11 @@ _LN_SQRT_2PI = Decimal(
 _DEC_PREC = 50
 
 
-# 86 digits: the working precision of the Decimal Hurwitz head is capped by the digits
-# the constants carry, and the band above |s| = 34 works in up to 84.
+# 112 digits: the working precision of the Decimal Hurwitz head is capped by the digits
+# the constants carry, and the band above |s| = 34 works in up to 110.
 _PI_DEC = Decimal(
-    "3.1415926535897932384626433832795028841971693993751058209749445923078164062862089986280"
+    "3.141592653589793238462643383279502884197169399375105820974944592307816406286208998628"
+    "034825342117067982148086513"
 )
 
 
@@ -82,7 +83,22 @@ _BERN_EXACT = ("1/6", "-1/30", "1/42", "-1/30", "5/66", "-691/2730", "7/6",
                "-261082718496449122051/13530",
                "1520097643918070802691/1806", "-27833269579301024235023/690",
                "596451111593912163277961/282",
-               "-5609403368997817686249127547/46410")
+               "-5609403368997817686249127547/46410",
+               "495057205241079648212477525/66", "-801165718135489957347924991853/1590",
+               "29149963634884862421418123812691/798",
+               "-2479392929313226753685415739663229/870",
+               "84483613348880041862046775994036021/354",
+               "-1215233140483755572040304994079820246041491/56786730",
+               "12300585434086858541953039857403386151/6",
+               "-106783830147866529886385444979142647942017/510",
+               "1472600022126335654051619428551932342241899101/64722",
+               "-78773130858718728141909149208474606244347001/30",
+               "1505381347333367003803076567377857208511438160235/4686",
+               "-5827954961669944110438277244641067365282488301844260429/140100870",
+               "34152417289221168014330073731472635186688307783087/6",
+               "-24655088825935372707687196040585199904365267828865801/30",
+               "414846365575400828295179035549542073492199375372400483487/3318",
+               "-4603784299479457646935574969019046849794257872751288919656867/230010")
 
 
 @functools.lru_cache(maxsize=None)
@@ -429,12 +445,14 @@ _HURWITZ_TAIL_TERMS = 20
 # |s| = 34.5), because the extra cancellation eats the digits the tail would have bought.
 _HURWITZ_DEC_MIN = 5.0
 # Ceiling of the Decimal band.  It is set by the Bernoulli TAIL COUNT, not by precision:
-# at |s| = 40.5 the sum is wrong by 5e-2 at 81 digits and identical at 120, because the
-# corrections have not turned over yet (their ratio there is 6.5e-3 per term).  With
-# _hurwitz_tail_terms below, the band measures 1.5e-14 out to |s| = 40 over 210 points
-# with |ln z| = 5.1 .. 6.5 and all arguments; it was 1e5 relative error above the old
-# ceiling of 34, where the float64 head was all that ran.
-_HURWITZ_DEC_MAX = 40.0
+# at |s| = 40.5 a fixed 20-term tail is wrong by 5e-2 at 81 digits and identical at
+# 120, because the corrections have not turned over yet (their ratio there is 6.5e-3 a
+# term).  With _hurwitz_tail_terms below and up to 110 working digits, the sum is
+# bit-identical to mpmath at |s| = 42, 46, 50, 55, 60, 65, 70 and 73 over a grid of
+# complex a -- it measured 1e5 relative error above the old ceiling of 34, where the
+# float64 head was all that ran.  The next limits, in order, are the tail table
+# (_BERN_EXACT stops at B_80, i.e. |s| = 72) and _PI_DEC's 112 digits (|s| = 80-odd).
+_HURWITZ_DEC_MAX = 70.0
 
 
 def _hurwitz_tail_terms(as_: float) -> int:
@@ -446,13 +464,15 @@ def _hurwitz_tail_terms(as_: float) -> int:
     1e-14 on this band is |s|/2 - 1 (16 at |s| = 34, 18 at 38, 21 at 39), and the rule
     below keeps four terms of margin.  A fixed 20 is what set the old ceiling of 34: at
     |s| = 39 it is 4e-9 and no amount of working precision repairs that (measured the
-    same at 82, 90, 100 and 120 digits).
+    same at 82, 90, 100 and 120 digits).  At the top of the band the four-term margin
+    is not always enough on its own -- |s| = 71.5 measures 5e-14 where 70 and 72 are
+    exact -- which is why the ceiling is 70 and not the table's last order.
     """
     return max(_HURWITZ_TAIL_TERMS, int(as_ / 2.0) + 4)
 
 
 _HURWITZ_DEC_DIGITS = 55            # working digits up to |s| = 34 (measured 5e-15)
-_HURWITZ_DEC_DIGITS_WIDE = 84       # ... and above it, where _PI_DEC's 86 are enough
+_HURWITZ_DEC_DIGITS_WIDE = 110      # ... and above it, where _PI_DEC's 112 are enough
 _HURWITZ_DEC_NARROW_MAX = 34.0
 
 # Cancellation meter for the float64 head: its relative error is ~eps * scale/|total|

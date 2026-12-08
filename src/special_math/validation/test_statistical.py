@@ -266,10 +266,12 @@ def run_all():
         # measure 1e-14 and 4e-15.
         # The remaining ceiling was that tail again.  A fixed 20 corrections hold the
         # band to |s| = 34 and break at 40.5 (5e-2 at 81 working digits, and the same
-        # at 120, so it was never precision); the count now follows |s|/2 + 4, and the
-        # band measures 1.5e-14 out to |s| = 40 over 210 points with |ln z| = 5.1 .. 6.5
-        # and every argument.  Above |s| = 40 the inversion is still the float64 head at
-        # 1e5 relative error -- out of range, not pinned here.
+        # at 120, so it was never precision); the count now follows |s|/2 + 4, and with
+        # up to 110 working digits the band runs to |s| = 70: bit-identical to mpmath at
+        # 42, 46, 50, 55, 60, 65 and 70 over a grid of complex a, and 1.5e-14 over 210
+        # end-to-end points with |ln z| = 5.1 .. 6.5.  At |s| = 70 the working digits are
+        # the limit again (9e-14, the last stretch of the band), and above 72 the
+        # _BERN_EXACT table itself ends.  Both limits are documented at the constants.
         # Tolerances sit ~3x above the measured values.
         for s, z, tol in [(10.0, 100.0 - 200.0j, 1e-13), (10.0, 1e4 + 0.0j, 1e-13),
                           (20.0, 100.0 - 200.0j, 1e-13), (30.0, 1e4 + 0.0j, 1e-13),
@@ -309,7 +311,14 @@ def run_all():
                           # path but now measured rather than assumed.
                           (4.5, -60.66091533518771 - 8.86044042638924j, 1e-13),
                           (5.5, -60.66091533518771 - 8.86044042638924j, 1e-13),
-                          (3.5, -60.66091533518771 - 8.86044042638924j, 1e-12)]:
+                          (3.5, -60.66091533518771 - 8.86044042638924j, 1e-12),
+                          # ... and above 40, where the ceiling used to be the Bernoulli
+                          # table and the working precision (measured 1.1e-14, 3.2e-16,
+                          # 3.0e-14 and 1.7e-14 now; the float64 head was 1e5 off).
+                          (42.5, -64.738206223074 - 32.561830622276j, 1e-13),
+                          (50.5, 6.777533013330 - 5.604584767259j, 1e-13),
+                          (60.5, -74.273120660049 - 111.074086011481j, 1e-13),
+                          (70.5, -42.598247829506 + 207.094552504577j, 1e-13)]:
             _check_c(f"polylog({s},{z}) inverted large |s|", st.polylog(s, z),
                      complex(mp.polylog(s, mp.mpc(z))), results, tol=tol)
     # The inversion and the Erdelyi series are independent algorithms; where they overlap
