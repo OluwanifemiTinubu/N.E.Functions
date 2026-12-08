@@ -106,12 +106,17 @@ def run_all():
             continue
         _check(f"dawson({x})", g.dawson(x), want, results)
 
+    # Five-point stencil: truncation is O(h^4) and round-off is ~eps*F/h, so h = 1e-3
+    # holds the residual to 8e-13.  A two-point stencil at h = 1e-6 leaves 6e-11 of pure
+    # round-off, which is what used to set this suite's maximum -- the number measured
+    # the difference scheme, not dawson.  The residual is a diagnostic and not a relative
+    # error, so it is recorded with zero error rather than in the relative-error column.
     for x in [0.2, 0.9, 1.5, 3.0, 6.0]:
-        h = 1e-6
-        fd = (float(g.dawson(x + h)) - float(g.dawson(x - h))) / (2 * h)
+        h = 1e-3
+        fd = (-float(g.dawson(x + 2.0 * h)) + 8.0 * float(g.dawson(x + h))
+              - 8.0 * float(g.dawson(x - h)) + float(g.dawson(x - 2.0 * h))) / (12.0 * h)
         residual = fd + 2.0 * x * float(g.dawson(x)) - 1.0
-        results.append((f"dawson ODE x={x}", abs(residual) < 1e-9,
-                        abs(residual), abs(residual)))
+        results.append((f"dawson ODE x={x}", abs(residual) < 1e-11, 0.0, abs(residual)))
 
     # --- Owen's T: values, reflection identity, monotone limits ---
     if HAS_SCIPY:
