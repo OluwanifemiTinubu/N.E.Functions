@@ -73,12 +73,13 @@ def run_all():
     xs_small = [1e-6, 1e-3, 0.5, 1.0, 3.0, 7.5, 12.0, 24.0]
     xs_large = [26.0, 50.0, 120.0, 1000.0, 1e5]
     for x in xs_small + xs_large:
-        # For x >= 100 the asymptotic form evaluates cos(x - pi/4) with x ~ 1e5, whose
-        # ulp alone is ~1e-11; the relative error floor there is set by the argument,
-        # not by the series, so those points get a wider tolerance.
-        tol = REL_TOL if x < 100.0 else 1e-11
-        # abs floor: the oscillatory branch evaluates cos(x - pi/4), and one ulp of
-        # that argument (2.2e-16 x) times the O(x^{-1/2}) amplitude is ~1e-16.
+        # The oscillatory branch reduces x mod pi/2 exactly (Cody-Waite) and applies
+        # the quarter turn as a sign swap, so x = 1e5 is no less accurate than x = 26:
+        # measured 1e-16 relative across xs_large, and the asymptotic truncation at
+        # x = 26 is the only thing above it.  One tolerance covers both.
+        tol = REL_TOL
+        # abs floor: the amplitude sqrt(2/(pi x)) is itself a rounded quantity, so a
+        # value sitting near a zero gets judged on this instead of relatively.
         if HAS_MPMATH:
             _check(f"J0({x})", b.bessel_j0(x), float(mp.besselj(0, x)), results,
                    tol=tol, abs_ok=4e-16)
@@ -253,12 +254,11 @@ def run_all():
                 # the last digit is set by rounding of the Y_nu amplitude.
                 _check(f"H{nu}({x})", b.struve_hv(nu, x), float(mp.struveh(nu, x)),
                        results, abs_ok=2e-15)
-    # Far out the accuracy degrades to ~1e-12 because Y_nu's phase argument x has ulp
-    # ~eps*x; that is an argument-resolution floor, not a series truncation.
+    # Far out the accuracy is limited by the phase reduction, which is exact for
+    # q < 2^20 (x < 1.6e6), not by an ulp of x.
     if HAS_MPMATH:
         for x in [1000.0, 1e4]:
-            _check(f"H0({x})", b.struve_h0(x), float(mp.struveh(0, x)), results,
-                   tol=1e-11)
+            _check(f"H0({x})", b.struve_h0(x), float(mp.struveh(0, x)), results)
     _check("H0(0)=0", b.struve_h0(0.0), 0.0, results, tol=0.0)
 
     # ---------------- report ----------------

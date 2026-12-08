@@ -38,8 +38,8 @@ Struve
     Ascending series (decimal-guarded, 80 digits) for x <= 40; for larger x the
     function is Y_nu(x) plus an asymptotic series of Gamma ratios, whose terms carry
     the alternating sign of Gamma(nu + 1/2 - m).  Measured error: ~2e-14 at x = 30,
-    ~2e-15 at x = 50, ~1e-15 at x = 200, drifting to ~1e-12 by x = 1e4 purely
-    because Y_nu evaluates cos(x - pi/4) at an argument of size x.
+    ~2e-15 at x = 50 and ~1e-15 out to x = 1e4, where the phase below is what
+    limits it.
 
 Every branch switch is placed where the discarded branch's truncation error has
 already fallen below float64 resolution at the crossover point, and
@@ -60,6 +60,15 @@ _PI = math.pi
 _DEC_PREC = 80
 
 _OSC_ASYM_MIN = 25.0     # J, Y: series below, Hankel asymptotics above
+
+# pi/2 split into 33-bit pieces, so q*(pi/2) can be subtracted from x exactly for
+# |q| < 2^20 (x < 1.6e6) and the phase keeps full precision.  Forming
+# x - (nu/2 + 1/4)pi directly costs one ulp of the argument, ~1.5e-11 at x = 1e5,
+# which lands in J and Y at their full amplitude: that was a 4e-12 relative error.
+_HALFPI_1 = 1.57079632673412561417e+00
+_HALFPI_2 = 6.07710050630396597660e-11
+_HALFPI_3 = 2.02226624871116645580e-21
+_TWO_OVER_PI = 0.63661977236758134308
 # The J/Y series are alternating with largest term ~e^{x}/sqrt(x); at x = 25 that is
 # ~1e10, so float64 summation would lose ten digits.  They are therefore evaluated in
 # 80-digit decimal up to the crossover, where the Hankel asymptotics reach 1e-15.
@@ -72,8 +81,7 @@ _AIRY_ASYM_MIN = 10.0    # Airy: Maclaurin below |x| = 10, asymptotics above
 # the Y_nu-plus-asymptotic form needs x large enough that the minimum term is tiny.
 # Measured: the asymptotic is ~2e-14 at x = 30, ~2e-15 at x = 50, ~1e-15 at x = 200.
 # The crossover is put at 40 with 80 digits of series precision (e^40 ~ 1.7e17, so 60
-# digits of headroom).  Beyond x ~ 500 the accuracy slowly degrades to ~1e-12 because
-# Y_nu itself evaluates cos(x - pi/4), whose argument ulp is ~eps*x.
+# digits of headroom).
 _STRUVE_ASYM_MIN = 40.0
 _STRUVE_PREC = 80
 
@@ -144,13 +152,36 @@ def _hankel_series(nu: float, x: float):
     return _sum(0), _sum(1)
 
 
+def _phase_cos_sin(nu: float, x: float):
+    """
+    (cos w, sin w) for the Hankel phase w = x - (nu/2 + 1/4) pi, to float64 resolution.
+
+    x is first reduced mod pi/2 by an integer q in three Cody-Waite steps, which keeps
+    the reduced argument exact rather than rounding it to an ulp of x; the quarter
+    turn (q - nu) pi/2 is then applied as a sign swap instead of being added to the
+    angle, so nothing in the phase is ever larger than 3 pi/4.
+    """
+    q = int(math.floor(x * _TWO_OVER_PI + 0.5))
+    r = ((x - q * _HALFPI_1) - q * _HALFPI_2) - q * _HALFPI_3
+    n = int(round(nu))
+    u = r - 0.25 * _PI - (nu - n) * 0.5 * _PI
+    c = math.cos(u)
+    s = math.sin(u)
+    quadrant = (q - n) & 3
+    if quadrant == 0:
+        return c, s
+    if quadrant == 1:
+        return -s, c
+    if quadrant == 2:
+        return -c, -s
+    return s, -c
+
+
 def _large_x_jy(nu: float, x: float):
     """Asymptotic pair (J_nu, Y_nu) for x > _OSC_ASYM_MIN."""
     P, Q = _hankel_series(nu, x)
-    omega = x - (0.5 * nu + 0.25) * _PI
+    c, s = _phase_cos_sin(nu, x)
     amp = math.sqrt(2.0 / (_PI * x))
-    c = math.cos(omega)
-    s = math.sin(omega)
     j = amp * (P * c - Q * s)
     y = amp * (P * s + Q * c)
     return j, y

@@ -132,14 +132,18 @@ def run_all():
                tol=1e-13)
 
     # Pendulum anchor: T = 4 sqrt(L/g) K(k), k = sin(theta0/2)
-    # theta0 -> 0 must recover 2 pi sqrt(L/g).
+    # theta0 -> 0 must recover 2 pi sqrt(L/g).  The reference is the series
+    # K = (pi/2)(1 + k^2/4 + 9 k^4/64 + ...): stopping at k^2/4 leaves 9 k^4/64, which
+    # is 8.8e-11 at theta0 = 1e-2 -- i.e. the truncation, not ellipk, set the old
+    # 8.8e-11 maximum.  With the k^4 term the remainder at that theta0 is ~1.5e-15.
     L, g = 1.0, 9.81
     small = [1e-2, 1e-4, 1e-6]
     for th0 in small:
         k = math.sin(th0 / 2.0)
         T = 4.0 * math.sqrt(L / g) * float(el.ellipk(k))
-        approx = 2.0 * math.pi * math.sqrt(L / g) * (1.0 + (k * k) / 4.0)
-        _check(f"pendulum T(theta0={th0})", T, approx, results, tol=1e-10)
+        k2 = k * k
+        approx = 2.0 * math.pi * math.sqrt(L / g) * (1.0 + k2 / 4.0 + 9.0 * k2 * k2 / 64.0)
+        _check(f"pendulum T(theta0={th0})", T, approx, results, tol=1e-13)
     # k -> 1 divergence
     T1 = 4.0 * math.sqrt(L / g) * float(el.ellipk(0.9999))
     T2 = 4.0 * math.sqrt(L / g) * float(el.ellipk(0.99999))
