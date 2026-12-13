@@ -44,6 +44,20 @@ jobs:
       - name: Accuracy gate (measured relative error <= 1e-12)
         run: python src/special_math/bench.py --check --quick
 
+  tracking:
+    # A branch with no upstream makes a bare `git push` fail with a message that never
+    # says the upstream is what is missing, so it reads as a credential problem.  Checked
+    # on push events only: a pull_request checkout is a detached merge commit with no
+    # branch to track, so the check would be meaningless there.
+    if: github.event_name == 'push' && github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The checked-out branch tracks its remote
+        run: make tracking
+
   packaging:
     # The suites above import what pip installed, but they still run from the repository
     # root.  This job installs the distribution normally and imports every module of it

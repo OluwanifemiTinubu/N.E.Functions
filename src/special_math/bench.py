@@ -223,6 +223,13 @@ def build_table(mods):
         add("statistical", f"Li_{s:g}({z:g}) decimal head", st.polylog, [(s, z)],
             (lambda s=s, z=z: complex(mp.polylog(mp.mpc(s), mp.mpc(z))))
             if HAS_MPMATH else None, 1e-300)
+    # The top of the negative-order Decimal band: s = 148.5 inverts to a Hurwitz order
+    # of -147.5, one half-step inside _HURWITZ_DEC_MAX = 148, so this is the most
+    # expensive point the Bernoulli tail is allowed to reach.  It pins the accuracy at
+    # that edge (~4e-14, inside the gate) and the cost, ~40x the Erdelyi cases above.
+    add("statistical", "Li_148.5(1e3) band top", st.polylog, [(148.5, 1e3 + 0.0j)],
+        (lambda: complex(mp.polylog(mp.mpc(148.5), mp.mpc(1e3))))
+        if HAS_MPMATH else None, 1e-300)
     for s in [2.0, 0.5, -60.5]:
         add("statistical", f"zeta({s})", st.zeta, [(s,)],
             (lambda s=s: float(mp.zeta(s))) if HAS_MPMATH else None, 1e-300)
