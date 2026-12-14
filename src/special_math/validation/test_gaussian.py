@@ -28,6 +28,7 @@ except Exception:
     mp = None
 
 from special_math.families import gaussian as g
+from special_math.validation.reference_values import ref
 
 _EPS = np.finfo(np.float64).eps
 REL_TOL = 50.0 * _EPS
@@ -134,6 +135,12 @@ def run_all():
 
     # T(h, 0) = 0 and T(0, inf) = 1/4
     results.append(("owens_t(h,0)==0", g.owens_t(1.3, 0.0) == 0.0, 0.0, 0.0))
+
+    # --- published values (second oracle) ---
+    # The only checks here that do not ask scipy or mpmath: erf(1) and Dawson at 1.
+    for label, key, got in [("erf(1)", "erf(1)", g.erf(1.0)),
+                            ("dawson(1)", "dawson(1)", g.dawson(1.0))]:
+        _check(f"{label} [pinned]", got, ref(key), results, tol=1e-14)
 
     # --- report ---
     failed = [r for r in results if not r[1]]

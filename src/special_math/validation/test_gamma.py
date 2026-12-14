@@ -29,6 +29,7 @@ except Exception:
     sp = None
 
 from special_math.families import gamma as gm
+from special_math.validation.reference_values import ref
 
 _EPS = np.finfo(np.float64).eps
 REL_TOL = 50.0 * _EPS
@@ -153,6 +154,15 @@ def run_all():
     # I_x(1,1) = x
     for x in [0.05, 0.5, 0.95]:
         _check(f"betainc(1,1,{x})=x", gm.betainc(1.0, 1.0, x), x, results, tol=1e-14)
+
+    # ---------------- published values (second oracle) ----------------
+    # The only checks here that do not ask mpmath: Gamma(1/3), Gamma(1/4) and
+    # psi(1) = -gamma, read off a table rather than recomputed by a second engine.
+    for label, key, got in [("gamma(1/3)", "gamma(1/3)", gm.gamma(1.0 / 3.0)),
+                            ("gamma(1/4)", "gamma(1/4)", gm.gamma(0.25)),
+                            ("digamma(1) = -gamma", "euler_gamma",
+                             -float(gm.digamma(1.0)))]:
+        _check(f"{label} [pinned]", got, ref(key), results, tol=1e-14)
 
     # ---------------- report ----------------
     failed = [r for r in results if not r[1]]

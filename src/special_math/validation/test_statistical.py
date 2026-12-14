@@ -31,6 +31,7 @@ except Exception:
     sp = None
 
 from special_math.families import statistical as st
+from special_math.validation.reference_values import ref
 
 _EPS = np.finfo(np.float64).eps
 REL_TOL = 50.0 * _EPS
@@ -267,14 +268,15 @@ def run_all():
         # The remaining ceiling was that tail again.  A fixed 20 corrections hold the
         # band to |s| = 34 and break at 40.5 (5e-2 at 81 working digits, and the same
         # at 120, so it was never precision); the count now follows |s|/2 + 6, and the
-        # band runs to |s| = 148, where the exact-Bernoulli table ends: the Hurwitz sum
+        # band runs to |s| = 150, where the exact-Bernoulli table ends: the Hurwitz sum
         # itself is bit-identical to mpmath (300 dps) at every |s| = 70.5 .. 108.5 on
         # three complex a, and 108.5 .. 148.0 in 0.5 steps on two.  Four terms of margin,
         # the old rule, left 5.2e-14 at |s| = 73.5 -- an order where the omitted term
         # sits on a tail maximum.
         # End to end the sum is not what limits these: the inversion's float64 prefactor
         # (2 pi)^s e^{i pi s/2}/Gamma(s) carries ~|s| * eps of phase, 5e-14 .. 1.5e-13
-        # measured from |s| = 71.5 to 107.5 and 2.8e-14 .. 7.3e-14 from 117.5 to 148.5.
+        # measured from |s| = 71.5 to 107.5 and 2.8e-14 .. 7.3e-14 from 117.5 to 148.5;
+        # the half-step added at the new top, |s| = 150.5, measures 1.2e-13.
         # Tolerances sit ~3x above the measured values.
         for s, z, tol in [(10.0, 100.0 - 200.0j, 1e-13), (10.0, 1e4 + 0.0j, 1e-13),
                           (20.0, 100.0 - 200.0j, 1e-13), (30.0, 1e4 + 0.0j, 1e-13),
@@ -337,15 +339,27 @@ def run_all():
                           (99.5, -74.273120660049 - 111.074086011481j, 2e-13),
                           (107.5, 100.0 - 200.0j, 2e-13),
                           (107.5, 6.777533013330 - 5.604584767259j, 2e-13),
-                          # ... and to the table's new end, B_160.  |s| = 148.5 is the
+                          # ... and to the table's new end, B_162.  |s| = 150.5 is the
                           # last non-integer order inside the band (Hurwitz order
-                          # -147.5); 149.5 falls out of it and is not pinned.  Measured
-                          # 4.6e-14, 2.8e-14 and 4.3e-14.
+                          # -149.5); 151.5 falls out of it, where the float64 head
+                          # returns a relative error of 1.0, and is not pinned.
+                          # Measured 4.6e-14, 2.8e-14, 4.3e-14 and 1.2e-13.
                           (118.5, 100.0 - 200.0j, 2e-13),
                           (128.5, 100.0 - 200.0j, 2e-13),
-                          (148.5, 100.0 - 200.0j, 2e-13)]:
+                          (148.5, 100.0 - 200.0j, 2e-13),
+                          (150.5, 100.0 - 200.0j, 3e-13)]:
             _check_c(f"polylog({s},{z}) inverted large |s|", st.polylog(s, z),
                      complex(mp.polylog(s, mp.mpc(z))), results, tol=tol)
+    # The order that needs the 81st Bernoulli correction, B_162: the top of the band as
+    # the tail count defines it.  No polylog order reaches |1 - s| = 150 with s
+    # non-integer -- 150.5 stops at 149.5 -- so this calls the sum directly.  Measured
+    # bit-identical to mpmath (300 dps) on both a.
+    if HAS_MPMATH:
+        for a in (0.25 + 0.0j, 0.1 + 0.35j):
+            _check_c(f"hurwitz({-150.0:g},{a}) needs B_162",
+                     st._hurwitz_zeta_cplx(-150.0 + 0.0j, a),
+                     complex(mp.zeta(mp.mpc(-150.0), mp.mpc(a))), results, tol=REL_TOL)
+
     # The inversion and the Erdelyi series are independent algorithms; where they overlap
     # they must agree, which catches a wrong branch or prefactor in either one.
     for s in (0.5, 2.0, 3.0):
@@ -362,6 +376,13 @@ def run_all():
         results.append(("polylog rejects real z > 1", False, float("inf"), float("inf")))
     except ValueError:
         results.append(("polylog rejects real z > 1", True, 0.0, 0.0))
+
+    # ---------------- published values (second oracle) ----------------
+    # The only checks here that do not ask mpmath: a convention the two engines share
+    # would pass every check above and fail these.
+    for label, key, got in [("zeta(3)", "zeta(3)", st.zeta(3.0)),
+                            ("zeta(5)", "zeta(5)", st.zeta(5.0))]:
+        _check(f"{label} [pinned]", got, ref(key), results, tol=1e-14)
 
     # ---------------- report ----------------
     failed = [r for r in results if not r[1]]

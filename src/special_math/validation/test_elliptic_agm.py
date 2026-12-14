@@ -32,6 +32,7 @@ except Exception:  # pragma: no cover - scipy not installed or version too old
     elliprf = elliprd = elliprj = None
 
 from special_math.core import elliptic_agm as ea
+from special_math.validation.reference_values import ref
 
 from special_math._scaling import EPS
 REL_TOL = 50.0 * EPS
@@ -207,6 +208,20 @@ def run_all():
             passed += 1
         else:
             failed.append((name, *args, float(y_impl), float(y_ref), float(rel), float(ab)))
+
+    # Pinned from a published table rather than a second engine: AGM(1, sqrt 2), the
+    # Gauss constant's counterpart, which is also Pi/(2*K(1/sqrt 2)).
+    agm_got = float(ea.agm(1.0, math.sqrt(2.0)))
+    agm_ref = ref("agm(1,sqrt2)")
+    agm_rel = float(_rel(agm_got, agm_ref))
+    total += 1
+    max_rel = max(max_rel, agm_rel)
+    max_abs = max(max_abs, abs(agm_got - agm_ref))
+    if agm_rel <= REL_TOL:
+        passed += 1
+    else:
+        failed.append(("agm(1,sqrt2) pinned", 1.0, math.sqrt(2.0), agm_got, agm_ref,
+                       agm_rel, abs(agm_got - agm_ref)))
 
     print("=" * 72)
     print("special_math/core/elliptic_agm.py — validation summary")

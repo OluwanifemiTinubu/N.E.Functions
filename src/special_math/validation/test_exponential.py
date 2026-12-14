@@ -30,6 +30,7 @@ except Exception:
     mp = None
 
 from special_math.families import exponential as ex
+from special_math.validation.reference_values import ref
 
 _EPS = np.finfo(np.float64).eps
 REL_TOL = 50.0 * _EPS
@@ -148,6 +149,10 @@ def run_all():
     results.append(("fresnel_c(1e5) near sqrt(pi/8)",
                     abs(float(ex.fresnel_c(1e5)) - lim) < 2e-5,
                     0.0, abs(float(ex.fresnel_c(1e5)) - lim)))
+
+    # ---- published values (second oracle) ----
+    # The only check here that does not ask mpmath or scipy: Ei(1) from a table.
+    _check("Ei(1) [pinned]", ex.ei(1.0), ref("Ei(1)"), results, tol=1e-14)
 
     # ---- report ----
     failed = [r for r in results if not r[1]]

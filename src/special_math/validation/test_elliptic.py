@@ -26,6 +26,7 @@ except Exception:
     sp = None
 
 from special_math.families import elliptic as el
+from special_math.validation.reference_values import ref
 
 _EPS = np.finfo(np.float64).eps
 REL_TOL = 50.0 * _EPS
@@ -150,6 +151,14 @@ def run_all():
     # Boolean invariant: recorded with zero error so it does not distort the
     # max-error column.
     results.append(("pendulum T grows as k->1", T2 > T1, 0.0, 0.0))
+
+    # ---------------- published values (second oracle) ----------------
+    # The lemniscate pair K(1/sqrt 2), E(1/sqrt 2): the only checks here that do not
+    # ask mpmath, so a convention error shared with it would still show up.
+    root_half = math.sqrt(0.5)
+    for label, key, got in [("K(1/sqrt2)", "K(1/sqrt2)", el.ellipk(root_half)),
+                            ("E(1/sqrt2)", "E(1/sqrt2)", el.ellipe(root_half))]:
+        _check(f"{label} [pinned]", got, ref(key), results, tol=1e-14)
 
     # ---------------- report ----------------
     failed = [r for r in results if not r[1]]

@@ -126,8 +126,8 @@ _BERN_EXACT = ("1/6", "-1/30", "1/42", "-1/30", "5/66", "-691/2730", "7/6",
                "-309553916571842976912513458033841416869004128064329844245504045721008957524571968271388199595754752259/1770",
                "366963119969713111534947151585585006684606361080699204301059440676414485045806461889371776354517095799/6",
                "-51507486535079109061843996857849983274095170353262675213092869167199297474922985358811329367077682677803282070131/2328255930",
-               # B_122 .. B_160, same recurrence, same check; they carry the band past
-               # |s| = 108 (80 tail terms at the ceiling below).
+               # B_122 .. B_162, same recurrence, same check; they carry the band past
+               # |s| = 108 (81 tail terms at the ceiling below).
                "49633666079262581912532637475990757438722790311060139770309311793150683214100431329033113678098037968564431/6",
                "-95876775334247128750774903107542444620578830013297336819553512729358593354435944413631943610268472689094609001/30",
                "5556330281949274850616324408918951380525567307126747246796782304333594286400508981287241419934529638692081513802696639/4357878",
@@ -147,7 +147,12 @@ _BERN_EXACT = ("1/6", "-1/30", "1/42", "-1/30", "5/66", "-691/2730", "7/6",
                "10259718682038021051027794238379184461025738652460569233992776489750881337506863808448685054322627708245455888249006715516690124228801409697850408284121/138",
                "-81718086083262628510756459753673452313595710396116467582152090596092548699138346942995509488284650803976836337164670494733866559829768848363506624334818961419869/1794590070",
                "171672676901153210072183083506103395137513922274029564150500135265308148197358551999205867870374013289728260984269623579880772408522396975250682773558018919/6",
-               "-4240860794203310376065563492361156949989398087086373214710625778458441940477839981850928830420029285687066701804645453159767402961229305942765784122421197736180867/230010")
+               "-4240860794203310376065563492361156949989398087086373214710625778458441940477839981850928830420029285687066701804645453159767402961229305942765784122421197736180867/230010",
+               # B_162: the 81st term, the first one the ceiling of 150 asks for.  Order
+               # -150 with it is bit-identical to mpmath at 300 dps on two a.
+               "1584451495144416428390934243279426140836596476080786316960222380784239380974"
+               "7998803643636479781686345904182158544197937165493888659053485343756299287320"
+               "08786233507729/130074")
 
 
 @functools.lru_cache(maxsize=None)
@@ -501,11 +506,13 @@ _HURWITZ_DEC_MIN = 5.0
 # at every |s| = 70.5, 71.5, ... 108.5 on three complex a, and then at every
 # |s| = 108.5, 109.0, ... 148.0 on two, including the orders the old four-term margin
 # missed; it measured 1e5 relative error above the ceiling of 34, where the float64
-# head was all that ran.  The ceiling is the tail table's last order: |s| = 148 takes
-# 80 terms, i.e. B_160, and |s| = 150 would take 81, i.e. B_162.
+# head was all that ran.  The ceiling is the tail table's last order: |s| = 150 takes
+# 81 terms, i.e. B_162, and |s| = 152 would take 82, i.e. B_164.  The last half-step
+# costs accuracy at the very top: |s| = 149.5 measures 1.2e-13 where 148.5 and 149.25
+# measure 1.8e-14 and 1.9e-14.
 # Working digits are not the limit -- the same readings hold from 110 upward (the
 # measured error is truncation, identical at 110, 140, 170 and 200 digits).
-_HURWITZ_DEC_MAX = 148.0
+_HURWITZ_DEC_MAX = 150.0
 
 
 def _hurwitz_tail_terms(as_: float) -> int:
@@ -520,14 +527,15 @@ def _hurwitz_tail_terms(as_: float) -> int:
     digits).      Four terms of margin was not enough at every order -- sweeping
     |s| = 70.5 .. 100.5 it left 5.2e-14 at |s| = 73.5, where the omitted term sits on a
     tail maximum -- and six is bit-identical to mpmath across that whole sweep.  The
-    same margin holds to the table's end: |s| = 108.5 .. 148.0 in 0.5 steps is
-    bit-identical on two complex a, 160 points of 160.
+    same margin holds to the table's end: |s| = 148.5, 149.25 and 149.5 measure
+    1.8e-14, 1.9e-14 and 1.2e-13 against mpmath (300 dps) on three complex z, and the
+    order -150 itself, the first that needs B_162, is bit-identical on two complex a.
     """
     return max(_HURWITZ_TAIL_TERMS, int(as_ / 2.0) + 6)
 
 
 _HURWITZ_DEC_DIGITS = 55            # working digits up to |s| = 34 (measured 5e-15)
-_HURWITZ_DEC_DIGITS_WIDE = 110      # ... and above it, unchanged out to |s| = 148
+_HURWITZ_DEC_DIGITS_WIDE = 110      # ... and above it, unchanged out to |s| = 150
 _HURWITZ_DEC_NARROW_MAX = 34.0
 
 # Cancellation meter for the float64 head: its relative error is ~eps * scale/|total|
@@ -1184,7 +1192,8 @@ def _polylog_jonquiere(s: complex, z: complex) -> complex:
     Accuracy is limited by the Hurwitz zeta it contains.  For an integer order that is
     exact (the Bernoulli polynomial), so the whole inversion measures 1e-15 at |s| = 40;
     a non-integer order is carried by the Decimal head over the whole band, |1 - s| <=
-    148, and measures 2.8e-14 .. 4.6e-14 there against a limit of |s| * eps in this
+    150, and measures 1.8e-14 .. 1.2e-13 there (worst at the top half-step) against a
+    limit of |s| * eps in this
     float64 prefactor; the float64 sum it falls back to outside that band measures its
     own cancellation and hands over to Decimal when it has spent more than ~1e3 of its
     1e16 margin.  The

@@ -81,6 +81,14 @@ python src/special_math/bench.py --check         # fail if any case exceeds 1e-1
 [`USAGE.md`](USAGE.md) gives one engineering and one mathematics example per
 family, with the value each call returns.
 
+Two things stop the suites from resting on a single engine. Thirteen values are pinned
+as the decimals printed by a published source, with the OEIS A-numbers listed in
+`reference_values.py`, instead of being recomputed by mpmath; a convention that mpmath
+and this library share still shows up there. All thirteen agree to `8.3e-16`. And
+checks that can only compare a residual — Wronskians, ODEs, recurrence relations — are
+judged in absolute terms, kept out of the relative-error column, and bounded from the
+measured worst case rather than guessed.
+
 Targets are relative error of ~10–50 machine epsilons on well-conditioned arguments;
 points on a conditioning boundary (near a zero, a cancellation) are additionally
 compared in absolute terms so that they do not produce false failures.
