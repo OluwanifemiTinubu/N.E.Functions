@@ -29,6 +29,22 @@ statistical.polylog(2.0, 1 + 1j)  # (0.6168502750680849+1.4603621167531193j)
 statistical.polylog(2.0, 1e6 + 1e6j)  # any z off the cut [1, inf)
 ```
 
+## Complex arguments
+
+Only two functions take a complex argument. Everything else converts its input to
+float64 and raises `TypeError` for a complex value. This is measured, not inferred:
+the 58 public functions were called with `1.3 + 0.4j` in the natural slot (59 calls;
+`polylog` was called twice, once per argument).
+
+| Accept a complex argument | Raises `TypeError` |
+| --- | --- |
+| `statistical.polylog(s, z)` — complex `s` and/or `z`, any `z` off `[1, inf)` | every other public function |
+| `statistical.zeta(s)` — complex `s`, `|Im s| <~ 100` | |
+
+`polylog` also takes a real `s` with a complex `z`. A **real** `z > 1` raises
+`ValueError`, because the real function is not defined there; pass a complex `z`
+with a zero imaginary part instead.
+
 ## Layout
 
 The package lives under `src/`, so the repository root holds only the monograph,
@@ -45,6 +61,15 @@ installed (or `src/` being on `sys.path`, which the two driver scripts arrange).
 | `src/special_math/run_validation.py` | runs every suite |
 | `src/special_math/bench.py` | accuracy + timing benchmark, with an accuracy gate |
 
+## Comparison with scipy
+
+On the 33 rows where both libraries have the function, accuracy against mpmath at 60 digits is
+within `1e-14` for both, and `scipy` is faster in every row — from 1.2x
+(`jacobi_sn`) to 360x (`bessel_y0`). This library is the more accurate of the two
+where it matters at the edges (`ci`, `bessel_y0`, `airy_ai` for negative `x`,
+`polylog`). The measured table, with the argument conventions that differ between
+the two, is in [`USAGE.md`](USAGE.md).
+
 ## Validation
 
 ```bash
@@ -52,6 +77,9 @@ python src/special_math/run_validation.py        # all suites
 python src/special_math/bench.py                 # timings and measured relative error
 python src/special_math/bench.py --check         # fail if any case exceeds 1e-12
 ```
+
+[`USAGE.md`](USAGE.md) gives one engineering and one mathematics example per
+family, with the value each call returns.
 
 Targets are relative error of ~10–50 machine epsilons on well-conditioned arguments;
 points on a conditioning boundary (near a zero, a cancellation) are additionally
