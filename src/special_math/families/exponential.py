@@ -22,9 +22,9 @@ Regime strategy (monograph §Family 2 and the truncation regime):
   g ~ 1/(4x^3) for large x.
 
 Cancellation control.  The convergent series are alternating, and their largest term
-grows like e^{x^2/2} (Fresnel) or e^x (Si/Ci, Ei).  In float64 that destroys the
+grows like e^{x^2} (Fresnel) or e^x (Si/Ci, Ei).  In float64 that destroys the
 result well before the asymptotic regime becomes usable, so for the intermediate
-band the series are evaluated in 60-digit decimal arithmetic and rounded once at the
+band the series are evaluated in 80-digit decimal arithmetic and rounded once at the
 end.  This keeps a single mathematically-defined series (no fitted coefficients)
 while making the cancellation harmless.  The asymptotic branches take over exactly
 where their optimal truncation error drops below the float64 resolution.
@@ -48,7 +48,11 @@ _DEC_PREC = 80
 # Regime switch points where the optimally truncated asymptotic series overtakes the
 # (decimal-guarded) convergent series.  See module docstring.
 # Si/Ci: optimal-truncation error is ~e^{-x}, so x ~ 45 is needed for 1e-15.
-# Fresnel: error is ~e^{-x^2/2}, so x ~ 18 already gives 1e-71.
+# Fresnel: optimal-truncation error is ~e^{-x^2}: measured relative error 1.6e-12 at
+# x = 5, 2e-16 at x = 6 and 1.8e-16 at x = 7.  The old switch at x = 18 left a band
+# (about x = 13..18) where the series' e^{x^2} largest term (e^{169} ~ 1e73 at x = 13)
+# overran the 80-digit working precision and returned values wrong by 1e-10 .. 1e+56.
+# The switch is therefore at 7, where the asymptotics are already exact.
 _EI_ASYM_MIN = np.float64(50.0)
 # Below _E1_CF_MIN the convergent series is both fast and exact; above it the fraction
 # is.  The float64 copy of that series is exact to double rounding below _E1_FLOAT_MAX
@@ -56,7 +60,11 @@ _EI_ASYM_MIN = np.float64(50.0)
 _E1_CF_MIN = np.float64(5.0)
 _E1_FLOAT_MAX = np.float64(0.5)
 _OSC_ASYM_MIN = np.float64(45.0)
-_FRESNEL_ASYM_MIN = np.float64(18.0)
+_FRESNEL_ASYM_MIN = np.float64(7.0)
+# The Fresnel series now runs only for x < 7, where the largest term is e^49 ~ 1e21.
+# 40 digits with a 1e-30 stopping tolerance leaves ~19 digits there and measures
+# bit-identical to mpmath over [0.1, 6.99]; it is about 2x cheaper than 80 digits.
+_FRESNEL_DEC_PREC = 40
 
 __all__ = [
     "ei",
@@ -149,7 +157,16 @@ def ei(x: float) -> np.float64:
         return np.float64(_ei_asymptotic(x))
 
     # Convergent series; decimal-guarded for the band where cancellation matters.
-    return np.float64(_ei_series(x))
+    # The series is all-positive for x > 0, so float64 is enough everywhere except
+    # near the zero at x ~ 0.3725, where the O(1) terms cancel: there only, recover
+    # the relative digits with the Decimal series.  Measured worst relative error of
+    # the float path over 0 < x <= 50 (0.1 steps) is 1.5e-15; near the zero the
+    # float path reached 1.6e-12 relative (4.7e-17 absolute), which the fallback keeps
+    # at the old 0.
+    val = _ei_series_float(x)
+    if abs(val) < 0.1:
+        return np.float64(_ei_series(x))
+    return np.float64(val)
 
 
 def _e1_series(x: float) -> float:
@@ -173,6 +190,26 @@ def _e1_series(x: float) -> float:
                 break
         g = Decimal("0.57721566490153286060651209008240243104215933593992359880576723488486772677766467")
         return _to_float(-g - xd.ln() - total)
+
+
+def _ei_series_float(x: float) -> float:
+    """
+    The convergent Ei series in float64, for x > 0.
+
+    Every term is positive, so there is no cancellation except close to the zero of
+    Ei at x ~ 0.3725; `ei` sends that small band to the Decimal series.
+    """
+    term = x
+    total = x
+    n = 1
+    while True:
+        n += 1
+        term = term * x / n
+        add = term / n
+        total += add
+        if abs(add) <= abs(total) * 1e-18 or n > 10000:
+            break
+    return EULER_GAMMA + math.log(x) + total
 
 
 def _e1_series_float(x: float) -> float:
@@ -414,13 +451,14 @@ def ci(x: float) -> np.float64:
 def _fresnel_c_series(x: float) -> float:
     """C(x) = sum_{n>=0} (-1)^n x^{4n+1}/((2n)! (4n+1))."""
     with localcontext() as ctx:
-        ctx.prec = _DEC_PREC
+        ctx.prec = _FRESNEL_DEC_PREC
         xd = as_decimal(x)
-        x4 = xd ** 4
+        x2 = xd * xd
+        x4 = x2 * x2
         term = xd
         total = term
         n = 1
-        eps = Decimal(10) ** (-(_DEC_PREC - 5))
+        eps = Decimal(10) ** (-(_FRESNEL_DEC_PREC - 10))
         while True:
             term = term * (-x4) * (4 * n - 3) / ((2 * n - 1) * (2 * n) * (4 * n + 1))
             total += term
@@ -435,13 +473,14 @@ def _fresnel_c_series(x: float) -> float:
 def _fresnel_s_series(x: float) -> float:
     """S(x) = sum_{n>=0} (-1)^n x^{4n+3}/((2n+1)! (4n+3))."""
     with localcontext() as ctx:
-        ctx.prec = _DEC_PREC
+        ctx.prec = _FRESNEL_DEC_PREC
         xd = as_decimal(x)
-        x4 = xd ** 4
-        term = xd * xd * xd / 3      # n = 0
+        x2 = xd * xd
+        x4 = x2 * x2
+        term = x2 * xd / 3      # n = 0
         total = term
         n = 1
-        eps = Decimal(10) ** (-(_DEC_PREC - 5))
+        eps = Decimal(10) ** (-(_FRESNEL_DEC_PREC - 10))
         while True:
             term = term * (-x4) * (4 * n - 1) / ((2 * n) * (2 * n + 1) * (4 * n + 3))
             total += term

@@ -29,8 +29,12 @@ except Exception:  # pragma: no cover - mpmath not installed
 from special_math.core import fractions as fl
 
 from special_math._scaling import EPS
-REL_TOL = 50.0 * EPS
-_ABS_TOL_NEAR_ZERO = np.float64(2.0) * np.float64(2.0) * EPS
+# Measured worst relative error over the 7 checks is 3.03e-16 (1.4 eps), so 8 eps
+# (1.78e-15) leaves 5.9x headroom and tightens the old 50-eps bound sixfold.
+REL_TOL = 8.0 * EPS
+# Absolute floor used only near zero; no current case sits below 1e-12, so it stays
+# at 4 eps as before.
+_ABS_TOL_NEAR_ZERO = np.float64(4.0) * EPS
 
 
 def _fp(x):

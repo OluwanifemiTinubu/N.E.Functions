@@ -688,20 +688,23 @@ def _airy_maclaurin(x: float):
         ctx.prec = _DEC_PREC
         xd = as_decimal(x)
         eps = _eps_dec()
+        # x^3 is hoisted out of both loops; in f the (3k-2) factor cancels exactly
+        # (ratio x^3/((3k-1)(3k))), so no Decimal power or redundant division per term.
+        x3 = xd * xd * xd
         # f
         f = Decimal(1)
         term = Decimal(1)
         for k in range(1, 2000):
-            term = term * xd ** 3 * (3 * k - 2) / ((3 * k - 2) * (3 * k - 1) * (3 * k))
+            term = term * x3 / ((3 * k - 1) * (3 * k))
             # term currently = prod(3j+1) x^{3k}/(3k)!
             f += term
             if abs(term) <= eps * abs(f):
                 break
-        # g: term_k/term_{k-1} = (3k-1) x^3 / ((3k-1)(3k)(3k+1)) = x^3/((3k)(3k+1))
+        # g: term_k/term_{k-1} = x^3/((3k)(3k+1))
         g = xd
         term = xd
         for k in range(1, 2000):
-            term = term * xd ** 3 / ((3 * k) * (3 * k + 1))
+            term = term * x3 / ((3 * k) * (3 * k + 1))
             g += term
             if abs(term) <= eps * abs(g):
                 break

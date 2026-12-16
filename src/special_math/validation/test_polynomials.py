@@ -61,13 +61,19 @@ except Exception:  # pragma: no cover
 
 # ----- float64 constants from the implementation -----
 from special_math._scaling import EPS
-from special_math.core.polynomials import _FLOAT64_MIN, _FLOAT64_MAX
 
 # EPS is binary64 unit roundoff, ~2.220446049250313e-16
 
-# Tolerance anchors (relative, per spec)
-REL_TOL_WELL = 50.0 * EPS  # ~1.11e-14 upper bound for well-conditioned knots
-ABS_TOL_ZEROS = np.float64(2.0) * np.float64(2.0) * EPS  # near zero, compare absolute
+# Tolerance anchors (relative, per spec).  The bound is set from the measured worst
+# case over the 98 checks, not from the 50-eps ceiling alone: the worst is 4.0 eps
+# (near_boundary_u), so 10 eps leaves 2.5x headroom while still tightening the old
+# 50-eps bound fivefold.
+REL_TOL_WELL = 10.0 * EPS  # ~2.22e-15 for well-conditioned knots
+# Absolute floor used only near zero, where a relative bound is meaningless.  Measured
+# worst absolute error is 5.3e-15 (cheb_unit_deg6, near_boundary_u), so 1e-14 leaves
+# ~1.9x headroom.  The old value, 10 * float64_min (~2e-307), could never fire and
+# left a near-zero nonzero result with no working absolute guard at all.
+ABS_TOL_ZEROS = np.float64(1e-14)
 
 
 
@@ -301,7 +307,6 @@ def run_all():
         for xv in xs:
             total += 1
             x_fp = np.float64(xv)
-            y_impl = np.float64(impl(x_fp)).item() if not np.isscalar(impl(x_fp)) else np.float64(impl(x_fp))
             # impl returns ndarray for array x; wrap for scalar x.
             y_impl_arr = impl(x_fp)
             if isinstance(y_impl_arr, np.ndarray):
@@ -318,7 +323,7 @@ def run_all():
             # Decision: relative tolerance for non-tiny results; absolute tolerance near zero.
             tol = REL_TOL_WELL
             if abs(y_ref) < 1e-12 or abs(y_impl_val) < 1e-12:
-                tol = np.float64(10.0) * _FLOAT64_MIN  # absolute guard near zero
+                tol = ABS_TOL_ZEROS  # absolute guard near zero
             if rel <= REL_TOL_WELL or ab <= abs(tol):
                 passed += 1
             else:

@@ -21,6 +21,7 @@ SUITES = [
     ("polynomials", "core/polynomials.py"),
     ("fractions", "core/fractions.py"),
     ("elliptic_agm", "core/elliptic_agm.py"),
+    ("api", "families (API contract)"),
     ("gaussian", "families/gaussian.py"),
     ("exponential", "families/exponential.py"),
     ("gamma", "families/gamma.py"),

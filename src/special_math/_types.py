@@ -1,9 +1,11 @@
 """
 Input coercion shared by every module: the one place the float64 contract is stated.
 
-Public entry points in this library accept a real scalar or a 1D array-like and return
-float64.  Rather than repeat `np.asarray(..., dtype=np.float64)` plus a dimensionality
-check in each of them — where the checks quietly drift apart — those conversions live
+The core evaluators that use this module (`horner`, `clenshaw_chebyshev`,
+`clenshaw_chebyshev_interval`, `modified_lentz`) accept a real scalar or a 1D
+array-like and return float64; the family functions take a real scalar.  Rather than
+repeat `np.asarray(..., dtype=np.float64)` plus a dimensionality check in each of
+those core evaluators — where the checks quietly drift apart — those conversions live
 here.
 
 None of this changes a value.  The array conversion is a cast (or a view when the

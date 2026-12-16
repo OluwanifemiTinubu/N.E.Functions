@@ -232,6 +232,12 @@ Where it loses: speed, in every row. The largest gaps are `bessel_y0` (360×),
 `bessel_k0` (240×), `ei` (190×), `li` (165×), `ci` (92×) and `si` (34×).
 The smallest gap is `jacobi_sn` (1.2×).
 
+Note: the `ei`, `fresnel_s`, `fresnel_c`, `airy_ai` and `airy_ai(-x)` rows predate
+a later speed fix. On the current code the same bench points show `ei` and the
+Fresnel pair about an order of magnitude faster and `airy_ai` about 1.5× faster;
+accuracy is unchanged, except that `fresnel_s`/`fresnel_c` no longer lose accuracy
+between x = 13 and 18 (the series/asymptotic switch was moved from 18 to 7).
+
 Other differences that matter more than the numbers:
 
 - `scipy.special.spence(z)` computes `Li₂(1 − z)`, not `Li₂(z)`, and returns
@@ -243,7 +249,8 @@ Other differences that matter more than the numbers:
 
 **Limits**
 
-- One argument shape: a real scalar or a 1D array. No 2D grids.
+- Argument shape: family functions take a real scalar. The core evaluators
+  (`horner`, `clenshaw_*`, `modified_lentz`) also take a 1D array. No 2D grids.
 - Bessel order must be an integer. `struve_hv` takes a real order.
 - `polylog` with a real `z > 1` raises. Pass a complex `z`.
 - `zeta` is checked up to `|Im s| ≈ 100`.

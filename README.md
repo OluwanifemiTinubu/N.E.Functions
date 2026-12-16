@@ -33,8 +33,9 @@ statistical.polylog(2.0, 1e6 + 1e6j)  # any z off the cut [1, inf)
 
 Only two functions take a complex argument. Everything else converts its input to
 float64 and raises `TypeError` for a complex value. This is measured, not inferred:
-the 58 public functions were called with `1.3 + 0.4j` in the natural slot (59 calls;
-`polylog` was called twice, once per argument).
+the 58 public functions were called with `1.3 + 0.4j` in every real argument slot
+(82 calls; `polylog`'s two slots and `zeta`'s one accept it and are checked
+separately). The API suite pins this contract.
 
 | Accept a complex argument | Raises `TypeError` |
 | --- | --- |
@@ -54,7 +55,7 @@ installed (or `src/` being on `sys.path`, which the two driver scripts arrange).
 | Path | Contents |
 | --- | --- |
 | `src/special_math/_scaling.py` | float64 facts used everywhere: `EPS`, `EULER_GAMMA`, the `exp` overflow bound, compensated `exp(-x^2)` |
-| `src/special_math/_types.py` | input coercion: real scalar or 1D array → float64, exact `Decimal` |
+| `src/special_math/_types.py` | input coercion for the core evaluators: real scalar or 1D array → float64, exact `Decimal` |
 | `src/special_math/core/` | shared machinery: polynomials, continued fractions, AGM, quadrature nodes |
 | `src/special_math/families/` | gaussian, exponential, gamma, elliptic, bessel, statistical |
 | `src/special_math/validation/` | per-module suites checked against mpmath / scipy |
@@ -92,6 +93,10 @@ measured worst case rather than guessed.
 Targets are relative error of ~10–50 machine epsilons on well-conditioned arguments;
 points on a conditioning boundary (near a zero, a cancellation) are additionally
 compared in absolute terms so that they do not produce false failures.
+
+An API suite pins the input-type contract (complex is rejected outside `polylog` and
+`zeta`), the 1D-array path of the core evaluators, the documented `ValueError`
+boundaries and the exact values at the edges of each domain.
 
 CI runs the validation suites and the accuracy gate on Python 3.12 and 3.13. Timings
 are printed but deliberately not gated: wall-clock on a shared runner fails at random

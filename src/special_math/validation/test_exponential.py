@@ -63,8 +63,10 @@ def run_all():
     results = []
 
     # ---- Ei, both regimes and the x = 2.0 switch ----
-    ei_points = [0.01, 0.1, 0.5, 1.0, 1.5, 1.999, 2.0, 2.001, 3.0, 5.0,
-                 10.0, 20.0, 49.0, 50.0, 50.1, 100.0, 300.0, 700.0]
+    # 0.3725 and 0.373 sit on the zero of Ei, where the float series loses relative
+    # digits and `ei` hands off to the Decimal series.
+    ei_points = [0.01, 0.1, 0.3725, 0.373, 0.5, 1.0, 1.5, 1.999, 2.0, 2.001, 3.0,
+                 5.0, 10.0, 20.0, 49.0, 50.0, 50.1, 100.0, 300.0, 700.0]
     for x in ei_points:
         if HAS_MPMATH:
             _check(f"ei({x})", ex.ei(x), _mp_ei(x), results)
@@ -130,7 +132,10 @@ def run_all():
         k = math.sqrt(math.pi / 2.0)
         return k * sn, k * cn
 
-    fr_points = [0.1, 0.5, 1.0, 2.0, 4.0, 8.0, 11.9, 12.1, 20.0, 50.0]
+    # 6.9/7.0/7.1 pin the series/asymptotic switch.  The old switch at 18 left
+    # 13..18 in a precision hole (fresnel_s(15) was off by 4e15); 15.0 now pins it.
+    fr_points = [0.1, 0.5, 1.0, 2.0, 4.0, 6.9, 7.0, 7.1, 8.0, 11.9, 12.1, 15.0,
+                 20.0, 50.0]
     if HAS_SCIPY:
         for x in fr_points:
             S, C = ref_fresnel(x)
