@@ -80,7 +80,7 @@ def run_all():
 
     # ---- E1 across its regimes ----
     # 0.25 probes the float64 series (x <= 0.5), 6.25 the continued fraction
-    # (x >= 5, its worst point on a 0.25 sweep: 9.8e-16), 2.0 and 4.9 the 60-digit
+    # (x >= 5, its worst point on a 0.25 sweep: 9.8e-16), 2.0 and 4.9 the Decimal
     # series that still covers [0.5, 5).
     for x in [0.01, 0.1, 0.25, 0.5, 1.0, 2.0, 4.9, 5.0, 6.25, 10.0, 40.0, 60.0, 200.0]:
         if HAS_MPMATH:

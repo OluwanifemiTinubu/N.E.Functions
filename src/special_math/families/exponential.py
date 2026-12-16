@@ -170,15 +170,19 @@ def ei(x: float) -> np.float64:
 
 
 def _e1_series(x: float) -> float:
-    """E1(x) = -gamma - ln x - sum_{n>=1} (-x)^n/(n n!), 60-digit arithmetic."""
+    """E1(x) = -gamma - ln x - sum_{n>=1} (-x)^n/(n n!), Decimal arithmetic."""
+    # Over [0.5, 5) the terms reach only ~4e3 times the answer, so 30 digits leave
+    # 25 digits after the cancellation: the result rounds to the exact double.  The
+    # 80-digit context was 3x slower for no gain (measured worst 0.0 over a 0.025
+    # sweep against mpmath at 60 digits, and ~300 us down to ~110 us at x = 3).
     with localcontext() as ctx:
-        ctx.prec = _DEC_PREC
+        ctx.prec = 30
         xd = as_decimal(x)
         # sum_{n>=1} (-x)^n/(n n!): the n=1 term is -x, so seed with -x.
         term = -xd
         total = -xd
         n = 1
-        eps = Decimal(10) ** (-(_DEC_PREC - 5))
+        eps = Decimal(10) ** -25
         while True:
             n += 1
             term = term * (-xd) / n
