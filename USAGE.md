@@ -177,66 +177,63 @@ is the distance from the zero, around 10⁻¹⁵.
 
 Both libraries were measured against `mpmath` at 60 digits on the same points.
 The time is the median of 200 calls, on one machine, Python 3.14.4,
-numpy 2.3.5, scipy 1.18.1.
+numpy 2.3.5, scipy 1.18.1. The point column gives the argument, or arguments,
+used for each row.
 
 Read the two error columns together with the two time columns. The errors are
 all below `1e-14`, so both libraries are accurate. `scipy` is faster in every
 row.
 
-| function | ours: error | time | scipy: error | time |
-| --- | --- | --- | --- | --- |
-| erf | 0.0 | 43 µs | 0.0 | 1.7 µs |
-| erfc | 7.4e-16 | 17 µs | 3.8e-16 | 1.6 µs |
-| dawson | 2.7e-16 | 25 µs | 1.8e-16 | 1.6 µs |
-| owens_t | 1.2e-15 | 28 µs | 1.8e-16 | 2.5 µs |
-| ei | 0.0 | 358 µs | 3.8e-16 | 1.9 µs |
-| e1 | 5.4e-16 | 10 µs | 4.5e-16 | 2.2 µs |
-| li | 3.5e-16 | 360 µs | 6.4e-16 | 2.2 µs |
-| si | 0.0 | 108 µs | 1.3e-16 | 3.2 µs |
-| ci | 0.0 | 296 µs | 2.9e-15 | 3.2 µs |
-| fresnel_s | 0.0 | 123 µs | 1.9e-16 | 7.2 µs |
-| fresnel_c | 0.0 | 123 µs | 4.7e-16 | 7.3 µs |
-| log_gamma | 6.2e-15 | 2.9 µs | 1.6e-16 | 1.6 µs |
-| gamma | 9.3e-15 | 4.1 µs | 0.0 | 1.6 µs |
-| digamma | 1.0e-14 | 4.8 µs | 2.2e-16 | 1.6 µs |
-| gammainc_p | 6.2e-16 | 31 µs | 4.6e-16 | 2.5 µs |
-| gammainc_q | 3.7e-16 | 31 µs | 1.0e-15 | 2.6 µs |
-| log_beta | 3.8e-15 | 8.2 µs | 2.1e-16 | 2.5 µs |
-| betainc | 2.6e-15 | 52 µs | 4.3e-16 | 3.2 µs |
-| ellipk | 0.0 | 8.1 µs | 1.4e-16 | 1.9 µs |
-| ellipe | 2.2e-16 | 3.3 µs | 2.2e-16 | 1.8 µs |
-| ellipf | 1.9e-16 | 44 µs | 0.0 | 2.8 µs |
-| jacobi_sn | 0.0 | 6.5 µs | 0.0 | 5.5 µs |
-| bessel_j0 | 2.4e-16 | 132 µs | 3.5e-16 | 1.7 µs |
-| bessel_y0 | 0.0 | 581 µs | 2.3e-15 | 1.6 µs |
-| bessel_jn(3) | 2.2e-16 | 20 µs | 2.2e-16 | 4.5 µs |
-| bessel_i0 | 2.1e-16 | 5.1 µs | 2.1e-16 | 1.7 µs |
-| bessel_k0 | 0.0 | 433 µs | 2.4e-16 | 1.8 µs |
-| bessel_k0e | 1.5e-16 | 432 µs | 1.9e-16 | 1.8 µs |
-| airy_ai | 1.7e-16 | 258 µs | 4.0e-16 | 4.5 µs |
-| airy_ai(-x) | 0.0 | 263 µs | 1.3e-14 | 4.5 µs |
-| struve_h0 | 4.5e-16 | 229 µs | 4.4e-16 | 22 µs |
-| polylog(2,x) | 1.7e-16 | 24 µs | 1.7e-15 | 1.9 µs |
-| zeta(x) | 6.1e-16 | 14 µs | 1.5e-16 | 2.0 µs |
+| function | point | ours: error | time | scipy: error | time |
+| --- | --- | --- | --- | --- | --- |
+| erf | 1.0 | 2.9e-17 | 14.1 µs | 1.0e-16 | 1.1 µs |
+| erfc | 5.0 | 2.1e-16 | 31.6 µs | 7.6e-17 | 1.2 µs |
+| dawson | 1.0 | 2.4e-16 | 11.9 µs | 3.3e-17 | 1.1 µs |
+| owens_t | (1.0, 2.0) | 1.2e-15 | 64.5 µs | 1.8e-16 | 1.8 µs |
+| ei | 3.0 | 5.4e-17 | 18.0 µs | 5.4e-17 | 1.5 µs |
+| e1 | 0.5 | 5.6e-17 | 4.6 µs | 5.6e-17 | 1.3 µs |
+| li | 1e6 | 3.3e-16 | 36.2 µs | 3.3e-16 | 1.8 µs |
+| si | 3.0 | 4.1e-17 | 83.3 µs | 8.0e-17 | 2.3 µs |
+| ci | 3.0 | 2.6e-17 | 228.3 µs | 2.9e-15 | 2.3 µs |
+| fresnel_s | 1.0 | 1.4e-18 | 28.1 µs | 1.8e-16 | 2.7 µs |
+| fresnel_c | 1.0 | 5.4e-17 | 27.4 µs | 1.8e-16 | 2.7 µs |
+| log_gamma | 10.0 | 4.1e-17 | 1.8 µs | 4.1e-17 | 1.1 µs |
+| gamma | 2.5 | 1.8e-15 | 2.6 µs | 1.5e-18 | 1.1 µs |
+| digamma | 10.0 | 7.8e-17 | 2.9 µs | 7.8e-17 | 1.1 µs |
+| gammainc_p | (2.5, 1.2) | 1.9e-15 | 7.0 µs | 4.7e-17 | 1.7 µs |
+| gammainc_q | (2.5, 1.2) | 5.4e-16 | 10.1 µs | 2.3e-17 | 1.6 µs |
+| log_beta | (2.0, 3.0) | 1.8e-17 | 3.2 µs | 1.8e-17 | 1.6 µs |
+| betainc | (2.0, 3.0, 0.5) | 0.0 | 19.1 µs | 0.0 | 2.0 µs |
+| ellipk | 0.5 | 5.7e-18 | 5.3 µs | 5.7e-18 | 1.2 µs |
+| ellipe | 0.5 | 1.0e-17 | 2.3 µs | 1.0e-17 | 1.2 µs |
+| ellipf | (pi/3, 0.5) | 2.8e-16 | 33.5 µs | 7.4e-17 | 1.9 µs |
+| jacobi_sn | (1.0, 0.5) | 4.6e-17 | 4.6 µs | 4.6e-17 | 3.8 µs |
+| bessel_j0 | 2.0 | 2.7e-17 | 94.1 µs | 2.2e-16 | 1.1 µs |
+| bessel_y0 | 1.0 | 2.6e-17 | 378.5 µs | 1.3e-16 | 1.2 µs |
+| bessel_jn(3) | 2.0 | 3.2e-17 | 12.3 µs | 2.5e-16 | 2.3 µs |
+| bessel_i0 | 1.0 | 1.2e-16 | 2.1 µs | 1.2e-16 | 1.3 µs |
+| bessel_k0 | 5.0 | 1.3e-17 | 330.6 µs | 1.3e-17 | 1.3 µs |
+| bessel_k0e | 5.0 | 5.3e-17 | 336.0 µs | 5.3e-17 | 1.2 µs |
+| airy_ai | 0.0 | 5.8e-17 | 22.4 µs | 5.8e-17 | 2.9 µs |
+| airy_ai(-x) | -5.0 | 4.1e-17 | 184.5 µs | 2.8e-16 | 3.0 µs |
+| struve_h0 | 2.0 | 5.2e-16 | 132.0 µs | 9.4e-17 | 13.3 µs |
+| polylog(2,x) | 0.5 | 9.0e-17 | 22.1 µs | 1.6e-15 | 1.2 µs |
+| zeta | 2.0 | 1.2e-16 | 10.3 µs | 1.2e-16 | 2.1 µs |
 
-Where this library is more accurate: `ci`, `bessel_y0`, `bessel_k0`,
-`airy_ai(-x)`, `fresnel_s`, `fresnel_c`, `si`, `ei`, `li`, `gammainc_q`,
-`ellipk`, `polylog`. In one of those (`airy_ai(-x)`) `scipy` is off by more than
-`1e-14`, at `1.3e-14`. In `ci` and `bessel_y0` it is off by about `3e-15` where
-this library returns the exact float64.
+Where this library is more accurate at these points: `erf`, `si`, `ci`,
+`fresnel_s`, `fresnel_c`, `bessel_j0`, `bessel_y0`, `bessel_jn`, `airy_ai(-x)`,
+`polylog`. The largest gap is `ci`, where `scipy` is off by `2.9e-15`. On `ei`,
+`e1`, `li`, `log_gamma`, `digamma`, `log_beta`, `betainc`, `ellipk`, `ellipe`,
+`jacobi_sn`, `bessel_i0`, `bessel_k0`, `bessel_k0e`, `airy_ai` and `zeta` the two
+libraries agree to the measured error.
 
-Where this library is less accurate: `log_gamma`, `gamma`, `digamma`,
-`log_beta`, `betainc`, `owens_t`, `zeta`. The worst is `digamma` at `1.0e-14`.
+Where this library is less accurate: `erfc`, `dawson`, `owens_t`, `gamma`,
+`gammainc_p`, `gammainc_q`, `ellipf`, `struve_h0`. The worst is `gammainc_p` at
+`1.9e-15`.
 
-Where it loses: speed, in every row. The largest gaps are `bessel_y0` (360×),
-`bessel_k0` (240×), `ei` (190×), `li` (165×), `ci` (92×) and `si` (34×).
-The smallest gap is `jacobi_sn` (1.2×).
-
-Note: the `ei`, `fresnel_s`, `fresnel_c`, `airy_ai` and `airy_ai(-x)` rows predate
-a later speed fix. On the current code the same bench points show `ei` and the
-Fresnel pair about an order of magnitude faster and `airy_ai` about 1.5× faster;
-accuracy is unchanged, except that `fresnel_s`/`fresnel_c` no longer lose accuracy
-between x = 13 and 18 (the series/asymptotic switch was moved from 18 to 7).
+Where it loses: speed, in every row. The largest gaps are `bessel_y0` (315×),
+`bessel_k0e` (280×), `bessel_k0` (254×), `ci` (99×), `bessel_j0` (86×) and
+`airy_ai(-x)` (62×). The smallest gap is `jacobi_sn` (1.2×).
 
 Other differences that matter more than the numbers:
 
