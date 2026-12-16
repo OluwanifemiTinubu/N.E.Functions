@@ -193,8 +193,8 @@ row.
 | ei | 3.0 | 5.4e-17 | 18.0 µs | 5.4e-17 | 1.5 µs |
 | e1 | 0.5 | 5.6e-17 | 4.6 µs | 5.6e-17 | 1.3 µs |
 | li | 1e6 | 3.3e-16 | 36.2 µs | 3.3e-16 | 1.8 µs |
-| si | 3.0 | 4.1e-17 | 83.3 µs | 8.0e-17 | 2.3 µs |
-| ci | 3.0 | 2.6e-17 | 228.3 µs | 2.9e-15 | 2.3 µs |
+| si | 3.0 | 4.1e-17 | 45.6 µs | 8.0e-17 | 2.2 µs |
+| ci | 3.0 | 2.6e-17 | 118.9 µs | 2.9e-15 | 2.3 µs |
 | fresnel_s | 1.0 | 1.4e-18 | 28.1 µs | 1.8e-16 | 2.7 µs |
 | fresnel_c | 1.0 | 5.4e-17 | 27.4 µs | 1.8e-16 | 2.7 µs |
 | log_gamma | 10.0 | 4.1e-17 | 1.8 µs | 4.1e-17 | 1.1 µs |
@@ -208,32 +208,31 @@ row.
 | ellipe | 0.5 | 1.0e-17 | 2.3 µs | 1.0e-17 | 1.2 µs |
 | ellipf | (pi/3, 0.5) | 2.8e-16 | 33.5 µs | 7.4e-17 | 1.9 µs |
 | jacobi_sn | (1.0, 0.5) | 4.6e-17 | 4.6 µs | 4.6e-17 | 3.8 µs |
-| bessel_j0 | 2.0 | 2.7e-17 | 94.1 µs | 2.2e-16 | 1.1 µs |
-| bessel_y0 | 1.0 | 2.6e-17 | 378.5 µs | 1.3e-16 | 1.2 µs |
-| bessel_jn(3) | 2.0 | 3.2e-17 | 12.3 µs | 2.5e-16 | 2.3 µs |
+| bessel_j0 | 2.0 | 2.7e-17 | 53.1 µs | 2.2e-16 | 1.1 µs |
+| bessel_y0 | 1.0 | 2.6e-17 | 199.5 µs | 1.3e-16 | 1.2 µs |
+| bessel_jn(3) | 2.0 | 3.2e-17 | 12.6 µs | 2.5e-16 | 2.3 µs |
 | bessel_i0 | 1.0 | 1.2e-16 | 2.1 µs | 1.2e-16 | 1.3 µs |
-| bessel_k0 | 5.0 | 1.3e-17 | 330.6 µs | 1.3e-17 | 1.3 µs |
-| bessel_k0e | 5.0 | 5.3e-17 | 336.0 µs | 5.3e-17 | 1.2 µs |
-| airy_ai | 0.0 | 5.8e-17 | 22.4 µs | 5.8e-17 | 2.9 µs |
-| airy_ai(-x) | -5.0 | 4.1e-17 | 184.5 µs | 2.8e-16 | 3.0 µs |
-| struve_h0 | 2.0 | 5.2e-16 | 132.0 µs | 9.4e-17 | 13.3 µs |
+| bessel_k0 | 5.0 | 1.3e-17 | 161.8 µs | 1.3e-17 | 1.2 µs |
+| bessel_k0e | 5.0 | 5.3e-17 | 164.4 µs | 5.3e-17 | 1.2 µs |
+| airy_ai | 0.0 | 5.8e-17 | 16.7 µs | 5.8e-17 | 2.9 µs |
+| airy_ai(-x) | -5.0 | 4.1e-17 | 104.1 µs | 2.8e-16 | 3.0 µs |
+| struve_h0 | 2.0 | 4.6e-17 | 73.7 µs | 9.4e-17 | 13.2 µs |
 | polylog(2,x) | 0.5 | 9.0e-17 | 22.1 µs | 1.6e-15 | 1.2 µs |
 | zeta | 2.0 | 1.2e-16 | 10.3 µs | 1.2e-16 | 2.1 µs |
 
 Where this library is more accurate at these points: `erf`, `si`, `ci`,
 `fresnel_s`, `fresnel_c`, `bessel_j0`, `bessel_y0`, `bessel_jn`, `airy_ai(-x)`,
-`polylog`. The largest gap is `ci`, where `scipy` is off by `2.9e-15`. On `ei`,
-`e1`, `li`, `log_gamma`, `digamma`, `log_beta`, `betainc`, `ellipk`, `ellipe`,
-`jacobi_sn`, `bessel_i0`, `bessel_k0`, `bessel_k0e`, `airy_ai` and `zeta` the two
-libraries agree to the measured error.
+`struve_h0` and `polylog`. The largest gap is `ci`, where `scipy` is off by
+`2.9e-15`. On `ei`, `e1`, `li`, `log_gamma`, `digamma`, `log_beta`, `betainc`,
+`ellipk`, `ellipe`, `jacobi_sn`, `bessel_i0`, `bessel_k0`, `bessel_k0e`,
+`airy_ai` and `zeta` the two libraries agree to the measured error.
 
 Where this library is less accurate: `erfc`, `dawson`, `owens_t`, `gamma`,
-`gammainc_p`, `gammainc_q`, `ellipf`, `struve_h0`. The worst is `gammainc_p` at
-`1.9e-15`.
+`gammainc_p`, `gammainc_q`, `ellipf`. The worst is `gammainc_p` at `1.9e-15`.
 
-Where it loses: speed, in every row. The largest gaps are `bessel_y0` (315×),
-`bessel_k0e` (280×), `bessel_k0` (254×), `ci` (99×), `bessel_j0` (86×) and
-`airy_ai(-x)` (62×). The smallest gap is `jacobi_sn` (1.2×).
+Where it loses: speed, in every row. The largest gaps are `bessel_y0` (166×),
+`bessel_k0e` (137×), `bessel_k0` (135×), `ci` (52×), `bessel_j0` (48×),
+`owens_t` (36×) and `airy_ai(-x)` (35×). The smallest gap is `jacobi_sn` (1.2×).
 
 Other differences that matter more than the numbers:
 

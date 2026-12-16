@@ -66,9 +66,9 @@ installed (or `src/` being on `sys.path`, which the two driver scripts arrange).
 
 On the 33 rows where both libraries have the function, accuracy against mpmath at 60 digits is
 within `1e-14` for both, and `scipy` is faster in every row — from 1.2x
-(`jacobi_sn`) to 360x (`bessel_y0`). This library is the more accurate of the two
+(`jacobi_sn`) to 166x (`bessel_y0`). This library is the more accurate of the two
 where it matters at the edges (`ci`, `bessel_y0`, `airy_ai` for negative `x`,
-`polylog`). The measured table, with the argument conventions that differ between
+`struve_h0`, `polylog`). The measured table, with the argument conventions that differ between
 the two, is in [`USAGE.md`](USAGE.md).
 
 ## Validation

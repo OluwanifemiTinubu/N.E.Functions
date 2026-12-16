@@ -96,7 +96,7 @@ def run_all():
 
     # ---- Si / Ci ----
     si_points = [0.0, 0.1, 0.5, 1.0, 2.0, 5.0, 10.0, 14.9, 15.0, 15.1,
-                 20.0, 50.0, 200.0]
+                 20.0, 44.9, 45.0, 45.1, 50.0, 200.0]
     for x in si_points:
         if HAS_MPMATH:
             _check(f"si({x})", ex.si(x), float(mp.si(mp.mpf(x))), results)

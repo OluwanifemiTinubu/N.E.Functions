@@ -26,7 +26,7 @@ I, K
     scaled forms so I_nu(700) does not overflow before scaling.
     K0, K1 use the ascending series of DLMF 10.31.1, which subtracts terms of size
     e^x * ln(x/2) to produce a result of size e^{-x}; that is ~2x/ln(10) digits of
-    cancellation, so the series is evaluated in 80-digit decimal for x <= 20 and the
+    cancellation, so the series is evaluated in Decimal arithmetic for x <= 20 and the
     asymptotic (already excellent there) above.
 
 Airy
@@ -35,7 +35,7 @@ Airy
     exponential/oscillatory asymptotics with phase zeta = (2/3)|x|^{3/2}.
 
 Struve
-    Ascending series (decimal-guarded, 80 digits) for x <= 40; for larger x the
+    Ascending series (decimal-guarded) for x <= 40; for larger x the
     function is Y_nu(x) plus an asymptotic series of Gamma ratios, whose terms carry
     the alternating sign of Gamma(nu + 1/2 - m).  Measured error: ~2e-14 at x = 30,
     ~2e-15 at x = 50 and ~1e-15 out to x = 1e4, where the phase below is what
@@ -57,7 +57,11 @@ from .._types import as_decimal
 from .gamma import log_gamma
 
 _PI = math.pi
-_DEC_PREC = 80
+# Digits for the cancellation-limited series bands.  The worst condition in every
+# branch is K0/K1 at x = 20 (~19 digits lost) and Si/Ci just below 45 (~21 digits
+# lost), so 45 digits leave over 20 digits of guard against the 17 a double needs.
+# The 80-digit context gave the same rounded doubles and was about 2x slower.
+_DEC_PREC = 45
 
 _OSC_ASYM_MIN = 25.0     # J, Y: series below, Hankel asymptotics above
 
@@ -71,7 +75,7 @@ _HALFPI_3 = 2.02226624871116645580e-21
 _TWO_OVER_PI = 0.63661977236758134308
 # The J/Y series are alternating with largest term ~e^{x}/sqrt(x); at x = 25 that is
 # ~1e10, so float64 summation would lose ten digits.  They are therefore evaluated in
-# 80-digit decimal up to the crossover, where the Hankel asymptotics reach 1e-15.
+# Decimal arithmetic up to the crossover, where the Hankel asymptotics reach 1e-15.
 _I_SERIES_MAX = 50.0     # I: series below, asymptotic above (the series has only
 # positive terms, so it needs no cancellation guard and stays exact far out; 50 keeps
 # the asymptotic away from its x ~ 12 truncation floor of ~1e-12)
@@ -80,10 +84,10 @@ _AIRY_ASYM_MIN = 10.0    # Airy: Maclaurin below |x| = 10, asymptotics above
 # Struve: the ascending series is exact given enough digits (its terms reach ~e^x), and
 # the Y_nu-plus-asymptotic form needs x large enough that the minimum term is tiny.
 # Measured: the asymptotic is ~2e-14 at x = 30, ~2e-15 at x = 50, ~1e-15 at x = 200.
-# The crossover is put at 40 with 80 digits of series precision (e^40 ~ 1.7e17, so 60
+# The crossover is put at 40 with 45 digits of series precision (e^40 ~ 1.7e17, so 27
 # digits of headroom).
 _STRUVE_ASYM_MIN = 40.0
-_STRUVE_PREC = 80
+_STRUVE_PREC = 45
 
 _C1_AIRY = 0.35502805388781723926      # Ai(0) = 3^{-2/3}/Gamma(2/3)
 _C2_AIRY = 0.25881940379280679840      # -Ai'(0) = 3^{-1/3}/Gamma(1/3)
@@ -92,10 +96,10 @@ _C2_AIRY = 0.25881940379280679840      # -Ai'(0) = 3^{-1/3}/Gamma(1/3)
 # so 20 digits would leave a ~1e-11 absolute error in Ai -- i.e. 1e-1 relative at
 # x = 10, where Ai is already ~1e-10.
 _C1_AIRY_DEC = Decimal(
-    "0.355028053887817239260063186004183176397979174199177245866571"
+    "0.355028053887817239260063186004183176397979174199177240583326510300810042450127"
 )
 _C2_AIRY_DEC = Decimal(
-    "0.258819403792806798405183560189184156737049594232865000805765"
+    "0.258819403792806798405183560189203963479091138354934582210001813856102772676790"
 )
 
 __all__ = [
@@ -527,7 +531,7 @@ def bessel_in(n: int, x: float) -> np.float64:
 def _k0_series(x: float) -> float:
     """
     K0(x) = -(ln(x/2)+gamma) I0(x) + sum_{k>=1} H_k (x/2)^{2k}/(k!)^2
-    evaluated in 80-digit decimal: the two terms have size ~e^x ln(x/2).
+    evaluated in Decimal arithmetic: the two terms have size ~e^x ln(x/2).
     """
     with localcontext() as ctx:
         ctx.prec = _DEC_PREC
@@ -826,10 +830,17 @@ def _struve_series(nu: float, x: float) -> float:
         #   term_k / term_{k-1} = -(x/2)^2 / ((k+1/2)(k+nu+1/2)),
         # because Gamma(k+3/2)/Gamma(k+1/2) = k + 1/2.  (Evaluating log_gamma per
         # term in float would cap the whole sum at 1e-16 while the terms reach e^x.)
-        t0 = math.exp((nu + 1.0) * math.log(0.5 * x)
-                      - float(log_gamma(1.5)) - float(log_gamma(nu + 1.5)))
-        total = Decimal(t0)
-        term = Decimal(t0)
+        # For nu = 0 and 1 the Gamma factors are powers of sqrt(pi), so form t0 in
+        # Decimal: the float path put a 5e-16 relative error into H0 and H1.
+        if nu == 0.0:
+            t0 = 2 * xd / _PI_DEC
+        elif nu == 1.0:
+            t0 = 2 * xd * xd / (3 * _PI_DEC)
+        else:
+            t0 = Decimal(math.exp((nu + 1.0) * math.log(0.5 * x)
+                                  - float(log_gamma(1.5)) - float(log_gamma(nu + 1.5))))
+        total = t0
+        term = t0
         x2 = xd * xd / 4
         for k in range(1, 5000):
             term = -term * x2 / ((Decimal(k) + Decimal("0.5"))

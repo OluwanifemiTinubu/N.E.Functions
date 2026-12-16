@@ -100,7 +100,7 @@ def run_all():
                tol=1e-15)
 
     # Series/asymptotic seam for J, Y at x = 25.  Each side is checked against mpmath
-    # -- below the crossover the value comes from the 80-digit series and above it from
+    # -- below the crossover the value comes from the Decimal series and above it from
     # the Hankel asymptotics -- and the two sides are then compared in absolute terms
     # only.  The 2e-9 step moves the value by ~2e-10 because |J'| ~ 0.1 there; counting
     # that genuine variation as a relative error is what made this seam read as a
@@ -227,14 +227,17 @@ def run_all():
             _check(f"I recurrence n={n} x={x}", got, want, results, tol=1e-9)
 
     # ---------------- Airy ----------------
-    for x in [-40.0, -20.0, -9.999, -5.0, -1.0, 0.0, 1.0, 5.0, 8.0, 9.999,
-              10.001, 20.0, 40.0, 100.0]:
+    for x in [-40.0, -20.0, -9.999, -5.0, -1.0, 0.0, 1.0, 5.0, 8.0, 9.99,
+              9.999, 10.001, 20.0, 40.0, 100.0]:
         if HAS_MPMATH:
-            # 1e-13 rather than 50 eps: for negative x the phase zeta = (2/3)|x|^{3/2}
-            # reaches ~169 at x = -40, and one ulp of the phase already costs
-            # 1e-14 relative regardless of the series.
-            _check(f"Ai({x})", b.airy_ai(x), float(mp.airyai(x)), results, tol=1e-13)
-            _check(f"Bi({x})", b.airy_bi(x), float(mp.airybi(x)), results, tol=1e-13)
+            # Above |x| = 10 the phase zeta = (2/3)|x|^{3/2} reaches ~169 at x = -40,
+            # and one ulp of it already costs 1e-14 relative.  Inside the Maclaurin
+            # branch the value should round to the exact double: the old constants
+            # were wrong past digit 32, leaving 8.5e-14 at x = 9.99, so the inner
+            # tolerance is tightened to 1e-14 to catch that class of error.
+            tol = 1e-14 if abs(x) < 10.0 else 1e-13
+            _check(f"Ai({x})", b.airy_ai(x), float(mp.airyai(x)), results, tol=tol)
+            _check(f"Bi({x})", b.airy_bi(x), float(mp.airybi(x)), results, tol=tol)
 
     _check("Ai(0)", b.airy_ai(0.0), 0.3550280538878172, results, tol=1e-14)
     _check("Bi(0)", b.airy_bi(0.0), 0.6149266274460007, results, tol=1e-14)

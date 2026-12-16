@@ -24,7 +24,7 @@ Regime strategy (monograph §Family 2 and the truncation regime):
 Cancellation control.  The convergent series are alternating, and their largest term
 grows like e^{x^2} (Fresnel) or e^x (Si/Ci, Ei).  In float64 that destroys the
 result well before the asymptotic regime becomes usable, so for the intermediate
-band the series are evaluated in 80-digit decimal arithmetic and rounded once at the
+band the series are evaluated in Decimal arithmetic and rounded once at the
 end.  This keeps a single mathematically-defined series (no fitted coefficients)
 while making the cancellation harmless.  The asymptotic branches take over exactly
 where their optimal truncation error drops below the float64 resolution.
@@ -42,8 +42,11 @@ from .._types import as_decimal
 _HALF_SQRT_PI_2 = np.float64(0.5 * math.sqrt(math.pi / 2.0))   # sqrt(pi/8)
 _HALF_PI = np.float64(0.5 * math.pi)
 
-# Number of decimal digits used for the cancellation-limited series bands.
-_DEC_PREC = 80
+# Number of decimal digits used for the cancellation-limited series bands.  In
+# practice the worst case is Si/Ci just below the x = 45 switch, which lose ~21
+# digits; 45 leaves ~24, more than the 17 a double needs.  The 80-digit context
+# gave the same rounded doubles and was about 2x slower.
+_DEC_PREC = 45
 
 # Regime switch points where the optimally truncated asymptotic series overtakes the
 # (decimal-guarded) convergent series.  See module docstring.
@@ -92,7 +95,7 @@ def _to_float(d: Decimal) -> float:
 # ---------------------------------------------------------------------------
 
 def _ei_series(x: float) -> float:
-    """Ei(x) = gamma + ln x + sum_{n>=1} x^n/(n n!), in 60-digit arithmetic."""
+    """Ei(x) = gamma + ln x + sum_{n>=1} x^n/(n n!), in Decimal arithmetic."""
     with localcontext() as ctx:
         ctx.prec = _DEC_PREC
         xd = as_decimal(x)
@@ -338,7 +341,7 @@ def Li(x: float) -> np.float64:
 # ---------------------------------------------------------------------------
 
 def _si_series(x: float) -> float:
-    """Si(x) = sum_{n>=0} (-1)^n x^{2n+1}/((2n+1)! (2n+1)), 60-digit arithmetic."""
+    """Si(x) = sum_{n>=0} (-1)^n x^{2n+1}/((2n+1)! (2n+1)), Decimal arithmetic."""
     with localcontext() as ctx:
         ctx.prec = _DEC_PREC
         xd = as_decimal(x)
