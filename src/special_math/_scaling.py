@@ -52,5 +52,10 @@ def exp_neg_square(x: float) -> float:
     if hasattr(math, "fma"):
         err = math.fma(xf, xf, -p)     # exact: p + err == x^2
     else:                             # pragma: no cover - Python < 3.13
-        err = 0.0
+        # Dekker's two-product: split xf into two 26-bit halves so every product
+        # is exact, then recover the rounding error of xf * xf.
+        split = 134217729.0 * xf       # 2**27 + 1
+        hi = split - (split - xf)
+        lo = xf - hi
+        err = ((hi * hi - p) + 2.0 * hi * lo) + lo * lo
     return math.exp(-p) * (1.0 - err)
