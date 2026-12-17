@@ -12,8 +12,8 @@ Family 5: Bessel, modified Bessel, Airy, and Struve functions.
 Regime partitioning
 -------------------
 J, Y (oscillatory)
-    x <= 10        Frobenius/Maclaurin series.  J0 = sum (-1)^k (x/2)^{2k}/(k!)^2.
-    x >  10        Hankel asymptotics with optimal truncation (minimum-term rule),
+    x <= 18        Frobenius/Maclaurin series.  J0 = sum (-1)^k (x/2)^{2k}/(k!)^2.
+    x >  18        Hankel asymptotics with optimal truncation (minimum-term rule),
                    sqrt(2/(pi x)) [ P cos(w) - Q sin(w) ] and the sin/cos partner.
     n >= 2, small x Miller backward recurrence down to J0, J1, normalized with
                    J0 + 2 sum_k J_{2k} = 1 exactly as the monograph prescribes.
@@ -48,7 +48,7 @@ validation/test_bessel.py measures the overlap on both sides.
 from __future__ import annotations
 
 import math
-from decimal import Decimal, localcontext
+from decimal import Decimal, getcontext, localcontext
 
 import numpy as np
 
@@ -57,13 +57,17 @@ from .._types import as_decimal
 from .gamma import log_gamma
 
 _PI = math.pi
-# Digits for the cancellation-limited series bands.  The worst condition in every
-# branch is K0/K1 at x = 20 (~19 digits lost) and Si/Ci just below 45 (~21 digits
-# lost), so 45 digits leave over 20 digits of guard against the 17 a double needs.
-# The 80-digit context gave the same rounded doubles and was about 2x slower.
+# Maximum digits for the cancellation-limited series bands.  The worst condition in
+# every branch is K0/K1 at x = 20 (~19 digits lost) and Si/Ci just below 45 (~21
+# digits lost), so 45 digits leave over 20 digits of guard against the 17 a double
+# needs.  Each series below chooses the smallest precision that still leaves that
+# guard for its argument, and falls back to this cap near a zero of the result.
 _DEC_PREC = 45
 
-_OSC_ASYM_MIN = 25.0     # J, Y: series below, Hankel asymptotics above
+# J, Y: series below, Hankel asymptotics above.  Measured absolute error of the
+# asymptotics over x in [18, 25] for nu = 0..3 is at most 8.3e-17 (under half an ulp
+# of the amplitude), so 18 is safe while 16-17 still shows 1e-15 level error.
+_OSC_ASYM_MIN = 18.0
 
 # pi/2 split into 33-bit pieces, so q*(pi/2) can be subtracted from x exactly for
 # |q| < 2^20 (x < 1.6e6) and the phase keeps full precision.  Forming
@@ -73,9 +77,9 @@ _HALFPI_1 = 1.57079632673412561417e+00
 _HALFPI_2 = 6.07710050630396597660e-11
 _HALFPI_3 = 2.02226624871116645580e-21
 _TWO_OVER_PI = 0.63661977236758134308
-# The J/Y series are alternating with largest term ~e^{x}/sqrt(x); at x = 25 that is
-# ~1e10, so float64 summation would lose ten digits.  They are therefore evaluated in
-# Decimal arithmetic up to the crossover, where the Hankel asymptotics reach 1e-15.
+# The J/Y series are alternating with largest term ~e^{x}/sqrt(x), so float64
+# summation would lose digits; they are evaluated in Decimal arithmetic up to the
+# crossover, where the Hankel asymptotics are already below a float64 ulp.
 _I_SERIES_MAX = 50.0     # I: series below, asymptotic above (the series has only
 # positive terms, so it needs no cancellation guard and stays exact far out; 50 keeps
 # the asymptotic away from its x ~ 12 truncation floor of ~1e-12)
@@ -84,10 +88,9 @@ _AIRY_ASYM_MIN = 10.0    # Airy: Maclaurin below |x| = 10, asymptotics above
 # Struve: the ascending series is exact given enough digits (its terms reach ~e^x), and
 # the Y_nu-plus-asymptotic form needs x large enough that the minimum term is tiny.
 # Measured: the asymptotic is ~2e-14 at x = 30, ~2e-15 at x = 50, ~1e-15 at x = 200.
-# The crossover is put at 40 with 45 digits of series precision (e^40 ~ 1.7e17, so 27
-# digits of headroom).
+# The crossover is put at 40, where the decimal series still has its adaptive
+# precision capped at 45 digits (e^40 ~ 1.7e17).
 _STRUVE_ASYM_MIN = 40.0
-_STRUVE_PREC = 45
 
 _C1_AIRY = 0.35502805388781723926      # Ai(0) = 3^{-2/3}/Gamma(2/3)
 _C2_AIRY = 0.25881940379280679840      # -Ai'(0) = 3^{-1/3}/Gamma(1/3)
@@ -116,8 +119,34 @@ __all__ = [
 # helpers
 # ---------------------------------------------------------------------------
 
+_LN10 = math.log(10.0)
+_ZERO_RETRY = Decimal("1e-4")
+
+
 def _eps_dec(guard: int = 5) -> Decimal:
-    return Decimal(10) ** (-(_DEC_PREC - guard))
+    """Stopping tolerance for the active Decimal context (see localcontext)."""
+    return Decimal(10) ** (-(getcontext().prec - guard))
+
+
+def _jy_prec(x: float) -> int:
+    """Working digits for J0/J1/Y0/Y1: largest term ~e^x, so ~x/ln10 digits lost."""
+    return min(_DEC_PREC, 22 + int(math.ceil(x / _LN10)))
+
+
+def _k_prec(x: float) -> int:
+    """Working digits for K0/K1: ~2x/ln10 digits lost (see module docstring)."""
+    return min(_DEC_PREC, 22 + int(math.ceil(2.0 * x / _LN10)))
+
+
+def _airy_prec(x: float) -> int:
+    """Working digits for the Airy Maclaurin pair: terms reach e^{2 zeta}."""
+    return min(_DEC_PREC, 22 + int(math.ceil(
+        (4.0 / 3.0) * abs(x) ** 1.5 / _LN10)))
+
+
+def _struve_prec(x: float) -> int:
+    """Working digits for the Struve series: terms reach ~e^x."""
+    return min(_DEC_PREC, 22 + int(math.ceil(x / _LN10)))
 
 
 def _asym_coeffs(nu: float, nterms: int):
@@ -207,10 +236,11 @@ def _j0_series_dec(xd: Decimal) -> Decimal:
     total = Decimal(1)
     term = Decimal(1)
     x2 = xd * xd
+    eps = _eps_dec()
     for k in range(1, 4000):
         term = -term * x2 / (4 * k * k)
         total += term
-        if abs(term) <= _eps_dec() * abs(total):
+        if abs(term) <= eps * abs(total):
             break
     return total
 
@@ -219,24 +249,39 @@ def _j1_series_dec(xd: Decimal) -> Decimal:
     total = xd / 2
     term = xd / 2
     x2 = xd * xd
+    eps = _eps_dec()
     for k in range(1, 4000):
         term = -term * x2 / (4 * k * (k + 1))
         total += term
-        if abs(term) <= _eps_dec() * abs(total):
+        if abs(term) <= eps * abs(total):
             break
     return total
 
 
 def _j0_series(x: float) -> float:
+    xd = as_decimal(x)
     with localcontext() as ctx:
-        ctx.prec = _DEC_PREC
-        return float(_j0_series_dec(as_decimal(x)))
+        ctx.prec = _jy_prec(abs(x))
+        val = _j0_series_dec(xd)
+    if abs(val) < _ZERO_RETRY:
+        with localcontext() as ctx:
+            ctx.prec = _DEC_PREC
+            val = _j0_series_dec(xd)
+    return float(val)
 
 
 def _j1_series(x: float) -> float:
+    xd = as_decimal(x)
     with localcontext() as ctx:
-        ctx.prec = _DEC_PREC
-        return float(_j1_series_dec(as_decimal(x)))
+        ctx.prec = _jy_prec(abs(x))
+        val = _j1_series_dec(xd)
+    # Near a zero of J1 the absolute error of the low-precision pass would show up
+    # as a relative error; rerun at the full precision there.
+    if abs(val) < _ZERO_RETRY * abs(xd):
+        with localcontext() as ctx:
+            ctx.prec = _DEC_PREC
+            val = _j1_series_dec(xd)
+    return float(val)
 
 
 def bessel_j0(x: float) -> np.float64:
@@ -263,26 +308,56 @@ def bessel_j1(x: float) -> np.float64:
 # Y0, Y1
 # ---------------------------------------------------------------------------
 
+def _y0_series_dec(xd: Decimal) -> Decimal:
+    lnx = (xd / 2).ln() + _GAMMA_DEC
+    x2 = xd * xd
+    total = Decimal(0)
+    term = Decimal(1)
+    H = Decimal(0)
+    eps = _eps_dec()
+    for k in range(1, 4000):
+        term = term * x2 / (4 * k * k)
+        H += Decimal(1) / k
+        add = (Decimal(-1) if k % 2 == 0 else Decimal(1)) * term * H
+        total += add
+        if abs(add) <= eps * max(abs(total), Decimal(10) ** -40) and k > 2:
+            break
+    return (2 / _PI_DEC) * (lnx * _j0_series_dec(xd) + total)
+
+
 def _y0_series(x: float) -> float:
     """
     Y0(x) = (2/pi)[ (ln(x/2)+gamma) J0(x) + sum_{k>=1} (-1)^{k+1} H_k (x/2)^{2k}/(k!)^2 ]
     """
+    xd = as_decimal(x)
     with localcontext() as ctx:
-        ctx.prec = _DEC_PREC
-        xd = as_decimal(x)
-        lnx = (xd / 2).ln() + _GAMMA_DEC
-        x2 = xd * xd
-        total = Decimal(0)
-        term = Decimal(1)
-        H = Decimal(0)
-        for k in range(1, 4000):
-            term = term * x2 / (4 * k * k)
+        ctx.prec = _jy_prec(x)
+        val = _y0_series_dec(xd)
+    if abs(val) < _ZERO_RETRY:
+        with localcontext() as ctx:
+            ctx.prec = _DEC_PREC
+            val = _y0_series_dec(xd)
+    return float(val)
+
+
+def _y1_series_dec(xd: Decimal) -> Decimal:
+    lnx = (xd / 2).ln() + _GAMMA_DEC
+    x2 = xd * xd
+    term = xd / 2          # (x/2)^{2k+1}/(k!(k+1)!) at k = 0
+    total = Decimal(0)
+    H = Decimal(0)
+    eps = _eps_dec()
+    for k in range(0, 4000):
+        if k > 0:
+            term = term * x2 / (4 * k * (k + 1))
             H += Decimal(1) / k
-            add = (Decimal(-1) if k % 2 == 0 else Decimal(1)) * term * H
-            total += add
-            if abs(add) <= _eps_dec() * max(abs(total), Decimal(10) ** -40) and k > 2:
-                break
-        return float((2 / _PI_DEC) * (lnx * _j0_series_dec(xd) + total))
+        coeff = 2 * H + Decimal(1) / (k + 1)
+        add = (Decimal(-1) if k % 2 else Decimal(1)) * coeff * term
+        total += add
+        if abs(add) <= eps * max(abs(total), Decimal(10) ** -40) and k > 2:
+            break
+    return ((2 / _PI_DEC) * lnx * _j1_series_dec(xd) - 2 / (_PI_DEC * xd)
+            - total / _PI_DEC)
 
 
 def _y1_series(x: float) -> float:
@@ -293,26 +368,15 @@ def _y1_series(x: float) -> float:
     (DLMF 10.8.1 with psi(k+1)+psi(k+2) = 2H_k + 1/(k+1) - 2 gamma; the gamma part is
     what turns ln(x/2) into ln(x/2)+gamma and leaves the 1/pi weight on the sum.)
     """
+    xd = as_decimal(x)
     with localcontext() as ctx:
-        ctx.prec = _DEC_PREC
-        xd = as_decimal(x)
-        lnx = (xd / 2).ln() + _GAMMA_DEC
-        x2 = xd * xd
-        term = xd / 2          # (x/2)^{2k+1}/(k!(k+1)!) at k = 0
-        total = Decimal(0)
-        H = Decimal(0)
-        for k in range(0, 4000):
-            if k > 0:
-                term = term * x2 / (4 * k * (k + 1))
-                H += Decimal(1) / k
-            coeff = 2 * H + Decimal(1) / (k + 1)
-            add = (Decimal(-1) if k % 2 else Decimal(1)) * coeff * term
-            total += add
-            if abs(add) <= _eps_dec() * max(abs(total), Decimal(10) ** -40) and k > 2:
-                break
-        val = ((2 / _PI_DEC) * lnx * _j1_series_dec(xd) - 2 / (_PI_DEC * xd)
-               - total / _PI_DEC)
-        return float(val)
+        ctx.prec = _jy_prec(x)
+        val = _y1_series_dec(xd)
+    if abs(val) < _ZERO_RETRY:
+        with localcontext() as ctx:
+            ctx.prec = _DEC_PREC
+            val = _y1_series_dec(xd)
+    return float(val)
 
 
 def bessel_y0(x: float) -> np.float64:
@@ -534,7 +598,7 @@ def _k0_series(x: float) -> float:
     evaluated in Decimal arithmetic: the two terms have size ~e^x ln(x/2).
     """
     with localcontext() as ctx:
-        ctx.prec = _DEC_PREC
+        ctx.prec = _k_prec(x)
         xd = as_decimal(x)
         eps = _eps_dec()
         # I0 in decimal (positive series)
@@ -572,7 +636,7 @@ def _k1_series(x: float) -> float:
     from DLMF 10.31.1 (n = 1), with psi(k+1)+psi(k+2) = 2H_k + 1/(k+1) - 2 gamma.
     """
     with localcontext() as ctx:
-        ctx.prec = _DEC_PREC
+        ctx.prec = _k_prec(x)
         xd = as_decimal(x)
         eps = _eps_dec()
         x2 = xd * xd / 4
@@ -681,6 +745,35 @@ def bessel_kn(n: int, x: float) -> np.float64:
 # Airy
 # ---------------------------------------------------------------------------
 
+def _airy_maclaurin_dec(xd: Decimal):
+    eps = _eps_dec()
+    # x^3 is hoisted out of both loops; in f the (3k-2) factor cancels exactly
+    # (ratio x^3/((3k-1)(3k))), so no Decimal power or redundant division per term.
+    x3 = xd * xd * xd
+    # f
+    f = Decimal(1)
+    term = Decimal(1)
+    for k in range(1, 2000):
+        term = term * x3 / ((3 * k - 1) * (3 * k))
+        # term currently = prod(3j+1) x^{3k}/(3k)!
+        f += term
+        if abs(term) <= eps * abs(f):
+            break
+    # g: term_k/term_{k-1} = x^3/((3k)(3k+1))
+    g = xd
+    term = xd
+    for k in range(1, 2000):
+        term = term * x3 / ((3 * k) * (3 * k + 1))
+        g += term
+        if abs(term) <= eps * abs(g):
+            break
+    c1 = _C1_AIRY_DEC
+    c2 = _C2_AIRY_DEC
+    ai = c1 * f - c2 * g
+    bi = Decimal(3).sqrt() * (c1 * f + c2 * g)
+    return ai, bi
+
+
 def _airy_maclaurin(x: float):
     """
     Ai(x) = c1 f(x) - c2 g(x),  Bi(x) = sqrt(3) (c1 f(x) + c2 g(x)),
@@ -688,35 +781,15 @@ def _airy_maclaurin(x: float):
     g(x) = sum_k [prod_{j<k}(3j+2)] x^{3k+1}/(3k+1)!.
     Decimal-guarded: intermediate terms reach e^{2 zeta}.
     """
+    xd = as_decimal(x)
     with localcontext() as ctx:
-        ctx.prec = _DEC_PREC
-        xd = as_decimal(x)
-        eps = _eps_dec()
-        # x^3 is hoisted out of both loops; in f the (3k-2) factor cancels exactly
-        # (ratio x^3/((3k-1)(3k))), so no Decimal power or redundant division per term.
-        x3 = xd * xd * xd
-        # f
-        f = Decimal(1)
-        term = Decimal(1)
-        for k in range(1, 2000):
-            term = term * x3 / ((3 * k - 1) * (3 * k))
-            # term currently = prod(3j+1) x^{3k}/(3k)!
-            f += term
-            if abs(term) <= eps * abs(f):
-                break
-        # g: term_k/term_{k-1} = x^3/((3k)(3k+1))
-        g = xd
-        term = xd
-        for k in range(1, 2000):
-            term = term * x3 / ((3 * k) * (3 * k + 1))
-            g += term
-            if abs(term) <= eps * abs(g):
-                break
-        c1 = _C1_AIRY_DEC
-        c2 = _C2_AIRY_DEC
-        ai = c1 * f - c2 * g
-        bi = Decimal(3).sqrt() * (c1 * f + c2 * g)
-        return float(ai), float(bi)
+        ctx.prec = _airy_prec(x)
+        ai, bi = _airy_maclaurin_dec(xd)
+    if abs(ai) < _ZERO_RETRY or abs(bi) < _ZERO_RETRY:
+        with localcontext() as ctx:
+            ctx.prec = _DEC_PREC
+            ai, bi = _airy_maclaurin_dec(xd)
+    return float(ai), float(bi)
 
 
 def _airy_c(coeffs: int, zeta: float):
@@ -823,9 +896,9 @@ def airy_bi(x: float) -> np.float64:
 def _struve_series(nu: float, x: float) -> float:
     """H_nu(x) = sum_k (-1)^k (x/2)^{2k+nu+1} / (Gamma(k+3/2) Gamma(k+nu+3/2))."""
     with localcontext() as ctx:
-        ctx.prec = _STRUVE_PREC
+        ctx.prec = _struve_prec(x)
         xd = as_decimal(x)
-        eps = Decimal(10) ** (-(_STRUVE_PREC - 5))
+        eps = _eps_dec()
         # Only the k = 0 term needs Gamma; subsequent terms follow the exact ratio
         #   term_k / term_{k-1} = -(x/2)^2 / ((k+1/2)(k+nu+1/2)),
         # because Gamma(k+3/2)/Gamma(k+1/2) = k + 1/2.  (Evaluating log_gamma per

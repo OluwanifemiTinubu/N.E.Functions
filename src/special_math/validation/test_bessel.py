@@ -10,7 +10,7 @@ the monograph lists in its audit section:
 - Airy satisfies y'' - x y = 0,
 - recurrence relations J_{n-1} - J_{n+1} = 2 J_n', I_{n-1} - I_{n+1} = 2n I_n / x,
 - normalized Miller identity J_0 + 2 sum J_{2k} = 1 used inside bessel_jn,
-- branch continuity across the series/asymptotic crossovers (x = 25, 12, 20, |x| = 10).
+- branch continuity across the series/asymptotic crossovers (x = 18, 12, 20, |x| = 10).
 """
 from __future__ import annotations
 
@@ -99,7 +99,7 @@ def run_all():
         _check(f"J1 odd ({x})", b.bessel_j1(-x), -float(b.bessel_j1(x)), results,
                tol=1e-15)
 
-    # Series/asymptotic seam for J, Y at x = 25.  Each side is checked against mpmath
+    # Series/asymptotic seam for J, Y at x = 18.  Each side is checked against mpmath
     # -- below the crossover the value comes from the Decimal series and above it from
     # the Hankel asymptotics -- and the two sides are then compared in absolute terms
     # only.  The 2e-9 step moves the value by ~2e-10 because |J'| ~ 0.1 there; counting
@@ -110,13 +110,13 @@ def run_all():
             (b.bessel_y0, "Y0", lambda x: mp.bessely(0, x)),
             (b.bessel_y1, "Y1", lambda x: mp.bessely(1, x))]
     for f, nm, refv in seam:            # not `ref`: that is the pinned-value helper
-        lo = float(f(25.0 - 1e-9))
-        hi = float(f(25.0 + 1e-9))
+        lo = float(f(18.0 - 1e-9))
+        hi = float(f(18.0 + 1e-9))
         if HAS_MPMATH:
-            for x, got in [(25.0 - 1e-9, lo), (25.0 + 1e-9, hi)]:
+            for x, got in [(18.0 - 1e-9, lo), (18.0 + 1e-9, hi)]:
                 _check(f"{nm}({x:.9f}) at the seam", got, float(refv(x)), results,
                        tol=REL_TOL)
-        _check(f"{nm} continuity at 25", lo - hi, 0.0, results, tol=0.0, abs_ok=1e-9)
+        _check(f"{nm} continuity at 18", lo - hi, 0.0, results, tol=0.0, abs_ok=1e-9)
 
     # ---------------- integer order ----------------
     for n in [2, 3, 5, 12, 30]:

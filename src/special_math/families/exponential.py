@@ -26,8 +26,10 @@ grows like e^{x^2} (Fresnel) or e^x (Si/Ci, Ei).  In float64 that destroys the
 result well before the asymptotic regime becomes usable, so for the intermediate
 band the series are evaluated in Decimal arithmetic and rounded once at the
 end.  This keeps a single mathematically-defined series (no fitted coefficients)
-while making the cancellation harmless.  The asymptotic branches take over exactly
-where their optimal truncation error drops below the float64 resolution.
+while making the cancellation harmless.  Si and Ci pick the working precision from
+the argument (the digits lost grow like x/2), falling back to the full 45 digits
+near a zero of the result.  The asymptotic branches take over exactly where their
+optimal truncation error drops below the float64 resolution.
 """
 from __future__ import annotations
 
@@ -42,10 +44,11 @@ from .._types import as_decimal
 _HALF_SQRT_PI_2 = np.float64(0.5 * math.sqrt(math.pi / 2.0))   # sqrt(pi/8)
 _HALF_PI = np.float64(0.5 * math.pi)
 
-# Number of decimal digits used for the cancellation-limited series bands.  In
-# practice the worst case is Si/Ci just below the x = 45 switch, which lose ~21
+# Maximum number of decimal digits used for the cancellation-limited series bands.
+# In practice the worst case is Si/Ci just below the x = 45 switch, which lose ~21
 # digits; 45 leaves ~24, more than the 17 a double needs.  The 80-digit context
-# gave the same rounded doubles and was about 2x slower.
+# gave the same rounded doubles and was about 2x slower.  Si/Ci choose a smaller
+# precision for smaller arguments (see _si_ci_prec).
 _DEC_PREC = 45
 
 # Regime switch points where the optimally truncated asymptotic series overtakes the
@@ -88,6 +91,14 @@ __all__ = [
 
 def _to_float(d: Decimal) -> float:
     return float(d)
+
+
+_LN10 = math.log(10.0)
+
+
+def _si_ci_prec(x: float) -> int:
+    """Working digits for Si/Ci: measured digit loss is at most ~x/2 (18 at x=44.9)."""
+    return min(_DEC_PREC, 22 + int(math.ceil(x / 2.0)))
 
 
 # ---------------------------------------------------------------------------
@@ -342,47 +353,58 @@ def Li(x: float) -> np.float64:
 
 def _si_series(x: float) -> float:
     """Si(x) = sum_{n>=0} (-1)^n x^{2n+1}/((2n+1)! (2n+1)), Decimal arithmetic."""
-    with localcontext() as ctx:
-        ctx.prec = _DEC_PREC
-        xd = as_decimal(x)
-        x2 = xd * xd
-        term = xd              # a_0 = x
-        total = term
-        n = 1
-        eps = Decimal(10) ** (-(_DEC_PREC - 5))
-        while True:
-            # a_n/a_{n-1} = -x^2 (2n-1) / ((2n)(2n+1)(2n+1))
-            term = -term * x2 * (2 * n - 1) / ((2 * n) * (2 * n + 1) * (2 * n + 1))
-            total += term
-            if abs(term) <= eps * abs(total):
-                break
-            n += 1
-            if n > 100000:
-                break
-        return _to_float(total)
+    xd = as_decimal(x)
+    prec = _si_ci_prec(x)
+    while True:
+        with localcontext() as ctx:
+            ctx.prec = prec
+            x2 = xd * xd
+            term = xd              # a_0 = x
+            total = term
+            n = 1
+            eps = Decimal(10) ** (-(prec - 5))
+            while True:
+                # a_n/a_{n-1} = -x^2 (2n-1) / ((2n)(2n+1)(2n+1))
+                term = -term * x2 * (2 * n - 1) / ((2 * n) * (2 * n + 1) * (2 * n + 1))
+                total += term
+                if abs(term) <= eps * abs(total):
+                    break
+                n += 1
+                if n > 100000:
+                    break
+            val = total
+        # Near a zero of Si only x = 0; the scale there is x, so compare with x.
+        if prec >= _DEC_PREC or abs(val) >= Decimal("1e-6") * min(Decimal(1), abs(xd)):
+            return _to_float(val)
+        prec = _DEC_PREC
 
 
 def _ci_series(x: float) -> float:
     """Ci(x) = gamma + ln x + sum_{n>=1} (-1)^n x^{2n}/((2n)! 2n)."""
-    with localcontext() as ctx:
-        ctx.prec = _DEC_PREC
-        xd = as_decimal(x)
-        x2 = xd * xd
-        term = -x2 / Decimal(4)     # n = 1 term
-        total = term
-        n = 1
-        eps = Decimal(10) ** (-(_DEC_PREC - 5))
-        while True:
-            n += 1
-            # b_n/b_{n-1} = -x^2 (n-1) / ((2n-1)(2n) n)
-            term = term * (-x2) * (n - 1) / ((2 * n - 1) * (2 * n) * n)
-            total += term
-            if abs(term) <= eps * abs(total):
-                break
-            if n > 100000:
-                break
-        g = Decimal("0.57721566490153286060651209008240243104215933593992359880576723488486772677766467")
-        return _to_float(g + xd.ln() + total)
+    xd = as_decimal(x)
+    prec = _si_ci_prec(x)
+    g = Decimal("0.57721566490153286060651209008240243104215933593992359880576723488486772677766467")
+    while True:
+        with localcontext() as ctx:
+            ctx.prec = prec
+            x2 = xd * xd
+            term = -x2 / Decimal(4)     # n = 1 term
+            total = term
+            n = 1
+            eps = Decimal(10) ** (-(prec - 5))
+            while True:
+                n += 1
+                # b_n/b_{n-1} = -x^2 (n-1) / ((2n-1)(2n) n)
+                term = term * (-x2) * (n - 1) / ((2 * n - 1) * (2 * n) * n)
+                total += term
+                if abs(term) <= eps * abs(total):
+                    break
+                if n > 100000:
+                    break
+            val = g + xd.ln() + total
+        if prec >= _DEC_PREC or abs(val) >= Decimal("1e-4"):
+            return _to_float(val)
+        prec = _DEC_PREC
 
 
 def _si_ci_asymptotic(x: float):

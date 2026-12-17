@@ -193,46 +193,48 @@ row.
 | ei | 3.0 | 5.4e-17 | 18.0 µs | 5.4e-17 | 1.5 µs |
 | e1 | 0.5 | 5.6e-17 | 4.6 µs | 5.6e-17 | 1.3 µs |
 | li | 1e6 | 3.3e-16 | 36.2 µs | 3.3e-16 | 1.8 µs |
-| si | 3.0 | 4.1e-17 | 45.6 µs | 8.0e-17 | 2.2 µs |
-| ci | 3.0 | 2.6e-17 | 118.9 µs | 2.9e-15 | 2.3 µs |
+| si | 3.0 | 4.1e-17 | 26.7 µs | 8.0e-17 | 2.2 µs |
+| ci | 3.0 | 2.6e-17 | 57.2 µs | 2.9e-15 | 2.3 µs |
 | fresnel_s | 1.0 | 1.4e-18 | 28.1 µs | 1.8e-16 | 2.7 µs |
 | fresnel_c | 1.0 | 5.4e-17 | 27.4 µs | 1.8e-16 | 2.7 µs |
 | log_gamma | 10.0 | 4.1e-17 | 1.8 µs | 4.1e-17 | 1.1 µs |
-| gamma | 2.5 | 1.8e-15 | 2.6 µs | 1.5e-18 | 1.1 µs |
+| gamma | 2.5 | 1.5e-18 | 2.8 µs | 1.5e-18 | 1.1 µs |
 | digamma | 10.0 | 7.8e-17 | 2.9 µs | 7.8e-17 | 1.1 µs |
-| gammainc_p | (2.5, 1.2) | 1.9e-15 | 7.0 µs | 4.7e-17 | 1.7 µs |
-| gammainc_q | (2.5, 1.2) | 5.4e-16 | 10.1 µs | 2.3e-17 | 1.6 µs |
+| gammainc_p | (2.5, 1.2) | 4.7e-17 | 7.0 µs | 4.7e-17 | 1.7 µs |
+| gammainc_q | (2.5, 1.2) | 1.2e-16 | 10.1 µs | 2.3e-17 | 1.6 µs |
 | log_beta | (2.0, 3.0) | 1.8e-17 | 3.2 µs | 1.8e-17 | 1.6 µs |
 | betainc | (2.0, 3.0, 0.5) | 0.0 | 19.1 µs | 0.0 | 2.0 µs |
 | ellipk | 0.5 | 5.7e-18 | 5.3 µs | 5.7e-18 | 1.2 µs |
 | ellipe | 0.5 | 1.0e-17 | 2.3 µs | 1.0e-17 | 1.2 µs |
 | ellipf | (pi/3, 0.5) | 2.8e-16 | 33.5 µs | 7.4e-17 | 1.9 µs |
 | jacobi_sn | (1.0, 0.5) | 4.6e-17 | 4.6 µs | 4.6e-17 | 3.8 µs |
-| bessel_j0 | 2.0 | 2.7e-17 | 53.1 µs | 2.2e-16 | 1.1 µs |
-| bessel_y0 | 1.0 | 2.6e-17 | 199.5 µs | 1.3e-16 | 1.2 µs |
+| bessel_j0 | 2.0 | 2.7e-17 | 18.8 µs | 2.2e-16 | 1.1 µs |
+| bessel_y0 | 1.0 | 2.6e-17 | 78.6 µs | 1.3e-16 | 1.2 µs |
 | bessel_jn(3) | 2.0 | 3.2e-17 | 12.6 µs | 2.5e-16 | 2.3 µs |
 | bessel_i0 | 1.0 | 1.2e-16 | 2.1 µs | 1.2e-16 | 1.3 µs |
-| bessel_k0 | 5.0 | 1.3e-17 | 161.8 µs | 1.3e-17 | 1.2 µs |
-| bessel_k0e | 5.0 | 5.3e-17 | 164.4 µs | 5.3e-17 | 1.2 µs |
-| airy_ai | 0.0 | 5.8e-17 | 16.7 µs | 5.8e-17 | 2.9 µs |
-| airy_ai(-x) | -5.0 | 4.1e-17 | 104.1 µs | 2.8e-16 | 3.0 µs |
-| struve_h0 | 2.0 | 4.6e-17 | 73.7 µs | 9.4e-17 | 13.2 µs |
+| bessel_k0 | 5.0 | 1.3e-17 | 89.8 µs | 1.3e-17 | 1.2 µs |
+| bessel_k0e | 5.0 | 5.3e-17 | 90.0 µs | 5.3e-17 | 1.2 µs |
+| airy_ai | 0.0 | 5.8e-17 | 13.8 µs | 5.8e-17 | 2.9 µs |
+| airy_ai(-x) | -5.0 | 4.1e-17 | 72.6 µs | 2.8e-16 | 3.0 µs |
+| struve_h0 | 2.0 | 4.6e-17 | 42.7 µs | 9.4e-17 | 13.2 µs |
 | polylog(2,x) | 0.5 | 9.0e-17 | 22.1 µs | 1.6e-15 | 1.2 µs |
 | zeta | 2.0 | 1.2e-16 | 10.3 µs | 1.2e-16 | 2.1 µs |
 
 Where this library is more accurate at these points: `erf`, `si`, `ci`,
 `fresnel_s`, `fresnel_c`, `bessel_j0`, `bessel_y0`, `bessel_jn`, `airy_ai(-x)`,
 `struve_h0` and `polylog`. The largest gap is `ci`, where `scipy` is off by
-`2.9e-15`. On `ei`, `e1`, `li`, `log_gamma`, `digamma`, `log_beta`, `betainc`,
-`ellipk`, `ellipe`, `jacobi_sn`, `bessel_i0`, `bessel_k0`, `bessel_k0e`,
-`airy_ai` and `zeta` the two libraries agree to the measured error.
+`2.9e-15`. On `ei`, `e1`, `li`, `log_gamma`, `gamma`, `digamma`, `gammainc_p`,
+`log_beta`, `betainc`, `ellipk`, `ellipe`, `jacobi_sn`, `bessel_i0`,
+`bessel_k0`, `bessel_k0e`, `airy_ai` and `zeta` the two libraries agree to the
+measured error.
 
-Where this library is less accurate: `erfc`, `dawson`, `owens_t`, `gamma`,
-`gammainc_p`, `gammainc_q`, `ellipf`. The worst is `gammainc_p` at `1.9e-15`.
+Where this library is less accurate: `erfc`, `dawson`, `owens_t`, `gammainc_q`,
+`ellipf`. The worst is `owens_t` at `1.2e-15`.
 
-Where it loses: speed, in every row. The largest gaps are `bessel_y0` (166×),
-`bessel_k0e` (137×), `bessel_k0` (135×), `ci` (52×), `bessel_j0` (48×),
-`owens_t` (36×) and `airy_ai(-x)` (35×). The smallest gap is `jacobi_sn` (1.2×).
+Where it loses: speed, in every row. The largest gaps are `bessel_k0e` (75×),
+`bessel_k0` (75×), `bessel_y0` (65×), `owens_t` (36×), `ci` (25×),
+`airy_ai(-x)` (24×) and `bessel_j0` (17×). The smallest gap is `jacobi_sn`
+(1.2×).
 
 Other differences that matter more than the numbers:
 
